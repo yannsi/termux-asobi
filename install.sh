@@ -13,7 +13,7 @@ if [ -z "${TERMUX_VERSION:-}" ] && [ ! -d /data/data/com.termux ]; then
 fi
 
 echo "必要な部品を入れます..."
-pkg install -y termux-api jq procps socat
+pkg install -y termux-api jq procps socat termux-gui-bash
 
 chmod +x "$here"/bin/*
 
@@ -30,4 +30,5 @@ ls "$here/bin"
 echo
 echo "※ スマホに「Termux:API」アプリ（F-Droid）も入っている必要があります。"
 echo "※ ホーム画面のボタンを使うときは「Termux:Widget」アプリ（F-Droid）も入れます。"
+echo "※ gamen（yt-fzf のボタンの画面）を使うときは「Termux:GUI」アプリ（F-Droid）も入れます。"
 echo "※ YouTube アプリの「共有」→「Termux」で yt-fzf が開きます（yt-fzf 1.6.0 以上）。"

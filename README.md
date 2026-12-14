@@ -35,18 +35,20 @@ git pull
 | `rimokon` | 通知に yt-fzf のリモコンを出す（一時停止/再開・止める・消す） |
 | `mihari furu` / `mihari denchi` | 見張りを裏で始める（2 つ目の画面がいらない） |
 | `mihari yame` | 裏の見張りを全部やめる。`mihari` だけなら、動いているかを表示 |
+| `gamen` | yt-fzf をボタンの画面で使う（検索 → 選ぶ → 聞く・保存）。下の「ボタンの画面」を参照 |
 | `kyouyuu` | 共有された動画を yt-fzf で開く（ふだんは下の「共有」から自動で動く） |
 
 `denchi` と `furu` は Ctrl+C で終わります。
 
 ## ホーム画面のボタン（Termux:Widget）
 
-F-Droid から **Termux:Widget** を入れ、`bash install.sh` を打つと、ボタンが 5 つできます。
+F-Droid から **Termux:Widget** を入れ、`bash install.sh` を打つと、ボタンが 6 つできます。
 ホーム画面を長押し →「ウィジェット」→「Termux:Widget」を置くと、一覧から押せます。
 
 | ボタン | すること | Termux の画面 |
 |---|---|---|
 | `yt-fzf` | 通知にリモコンを出して、yt-fzf を始める | 自動で開く |
+| `yt-fzf 画面` | ボタンの画面（gamen）を開く | 開いてから、ボタンの画面が出る |
 | `振ったら止める` | `mihari furu` | 開かない |
 | `電池見張り` | `mihari denchi` | 開かない |
 | `見張りをやめる` | `mihari yame` | 開かない |
@@ -54,6 +56,32 @@ F-Droid から **Termux:Widget** を入れ、`bash install.sh` を打つと、�
 
 通知のリモコンのボタンも、Termux の画面を開かずに動きます。
 リモコンのために、install.sh が mpv の設定（`~/.config/mpv/mpv.conf`）に 1 行足します。
+
+## ボタンの画面で yt-fzf を使う（gamen）
+
+文字のメニューの代わりに、スマホらしいボタンの画面で yt-fzf を使えます。
+
+準備（最初に 1 回だけ）:
+
+1. F-Droid で **Termux:GUI** を入れる（Termux 本体と同じ F-Droid から）
+2. `bash install.sh` を打つ（部品の termux-gui-bash も入ります）
+
+使い方:
+
+1. ホーム画面の `yt-fzf 画面` ボタンを押す（Termux で `gamen` と打ってもよい）
+2. 上の欄に言葉を入れて「検索」を押す
+3. 一覧から動画を押すと、小さな窓が開く
+
+| 小さな窓のボタン | すること |
+|---|---|
+| 音だけ聞く | 裏で音だけ再生する（いま鳴っている音は止める）。通知にリモコンも出る |
+| 音声を保存（M4A） | 裏で保存して、終わったら通知で知らせる |
+| 動画を保存（1080p） | 裏で保存して、終わったら通知で知らせる |
+| YouTube で見る | YouTube アプリで開く |
+
+画面の「一時停止 / 再開」「止める」で、鳴っている音を操作できます。
+保存先は yt-fzf の CONFIG で選んだフォルダです。時間指定や MP3 などを選びたいときは、いつもの yt-fzf を使います。
+yt-fzf は 1.7.0 以上が要ります。
 
 ## YouTube アプリの「共有」から yt-fzf を開く
 

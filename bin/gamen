@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# gamen（画面）— yt-fzf を、スマホらしいボタンの画面で使う
+#
+# 使い方:
+#   gamen          画面を開く（検索 → 一覧から選ぶ →「聞く」「保存」などのボタン）
+#
+# 画面は Termux:GUI（Android 本来のボタンや画面を Termux から作る追加アプリ）で出す。
+# 必要なもの: F-Droid の「Termux:GUI」アプリと、pkg install termux-gui-bash
+# 検索・再生・保存は yt-fzf（1.7.0〜）の「画面を使わない使い方」に任せる:
+#   yt-fzf --search 言葉 / --listen URL / --save audio|video URL
+#
+# 中で使うもの（手で打たなくてよい）:
+#   gamen hozon audio|video URL 題名   裏で保存して、終わったら通知で知らせる
+#   gamen kiku URL                     裏で音だけ再生する（いま鳴っている音は止める）
+#
+# tg_ で始まる関数と tgc_ で始まる決まった値は、tgui-bash が用意する（ここでは作らない）
+# shellcheck disable=SC2154,SC2034
+
+me=$(realpath "${BASH_SOURCE[0]}")
+here=$(dirname "$me")
+prefix=${PREFIX:-/data/data/com.termux/files/usr}
+ytfzf=${GAMEN_YTFZF:-$prefix/bin/yt-fzf}
+tgui=${GAMEN_TGUI:-$prefix/bin/tgui-bash}
+# ボタンや裏で動くときは termux-exec が無く、#!/usr/bin/env bash が使えない。bash を名指しする
+bash_path=${BASH:-bash}
+
+# 色の記号（\033[…m）を取る（yt-fzf の表示は色付きなので、通知に出す前に取る）
+iro_nashi() { sed 's/\x1b\[[0-9;]*m//g'; }
+
+# --- 裏で保存する ---
+hozon() {
+    local mode="$1" url="$2" title="$3" out rc saki shurui="音声"
+    [ "$mode" = "video" ] && shurui="動画"
+    termux-toast "${shurui}の保存を始めました"
+    out=$("$bash_path" "$ytfzf" --save "$mode" "$url" 2>&1)
+    rc=$?
+    out=$(iro_nashi <<< "$out")
+    saki=$(grep -o '保存先: .*' <<< "$out" | tail -1)
+    saki=${saki#保存先: }
+    case "$rc" in
+        0) termux-notification --id "gamen-hozon-$$" --title "${shurui}を保存しました" \
+               --content "${saki##*/}" ;;
+        3) termux-notification --id "gamen-hozon-$$" --title "同じ名前のファイルがもうあります" \
+               --content "$title" ;;
+        *) termux-notification --id "gamen-hozon-$$" --title "${shurui}を保存できませんでした" \
+               --content "$title / $(grep -iE 'error|エラー|でき' <<< "$out" | tail -1)" ;;
+    esac
+    return "$rc"
+}
+
+# --- 裏で音だけ再生する ---
+kiku() {
+    # いま鳴っている音（mpv）を止めてから始める（2 つ同時に鳴らさない）
+    pkill mpv 2> /dev/null && sleep 1
+    "$bash_path" "$here/rimokon" > /dev/null 2>&1
+    termux-toast "再生を始めます（少し待ってください）"
+    "$bash_path" "$ytfzf" --listen "$1" || termux-toast "再生できませんでした"
+}
+
+case "${1:-}" in
+    hozon) hozon "$2" "$3" "${4:-}"; exit ;;
+    kiku)  kiku "$2"; exit ;;
+esac
+
+# --- ここから画面 ---
+
+# Termux:GUI の部品（tgui-bash）の中で動いていなければ、部品を通して自分を動かし直す
+if [ -z "${tgc_activity_tid:-}" ]; then
+    if [ ! -f "$tgui" ]; then
+        echo "Termux:GUI の部品がありません。次の 1 行を打ってください:"
+        echo "  pkg install termux-gui-bash"
+        echo "（F-Droid の「Termux:GUI」アプリも必要です）"
+        exit 1
+    fi
+    if [ ! -f "$ytfzf" ]; then
+        echo "yt-fzf が入っていません。yt-fzf-sh のフォルダで bash install.sh を打ってください。"
+        exit 1
+    fi
+    exec "$bash_path" "$tgui" "$me" "$@"
+fi
+
+# 裏で動かす（画面とのつなぎ口を子に持たせない。持たせると画面を閉じても残るため）
+ura() {
+    (
+        for fd in "${tg__main[@]}" "${tg__event[@]}"; do
+            [[ "$fd" =~ ^[0-9]+$ ]] && eval "exec $fd>&-"
+        done
+        setsid nohup "$bash_path" "$me" "$@" > /dev/null 2>&1 < /dev/null &
+    )
+}
+
+# 部品を作るときの設定（文字など）を入れる箱
+declare -A p=()
+moji() { p=([$tgc_create_text]="$1"); }
+
+# 横に並べる段を作る（高さは中身の分だけ）
+yoko() {
+    local id
+    p=([$tgc_create_vertical]=false)
+    id=$(tg_create_linear "$1" p "$2")
+    tg_view_height "$1" "$id" "$tgc_view_wrap_content"
+    tg_view_linear "$1" "$id" 0
+    echo "$id"
+}
+
+# 高さを中身の分だけにして、広がらないようにする
+chiisaku() {
+    tg_view_height "$1" "$2" "$tgc_view_wrap_content"
+    tg_view_linear "$1" "$2" 0
+}
+
+declare -A ap=()
+declare -a act=()
+tg_activity_new ap act
+aid=${act[0]}
+tid=${act[1]}
+
+p=()
+ue=$(tg_create_linear "$aid" p)
+
+# 1 段目: 検索欄と「検索」ボタン
+dan1=$(yoko "$aid" "$ue")
+p=([$tgc_create_single_line]=true)
+kotoba=$(tg_create_edit "$aid" p "$dan1")
+tg_view_linear "$aid" "$kotoba" 1
+moji "検索"
+kensaku=$(tg_create_button "$aid" p "$dan1")
+tg_view_linear "$aid" "$kensaku" 0
+
+# 2 段目: 知らせの文字
+moji "言葉を入れて「検索」を押してください"
+shirase=$(tg_create_text "$aid" p "$ue")
+chiisaku "$aid" "$shirase"
+tg_view_margin "$aid" "$shirase" 8
+
+# 3 段目: 再生の操作
+dan3=$(yoko "$aid" "$ue")
+moji "一時停止 / 再開"
+yasumi=$(tg_create_button "$aid" p "$dan3")
+moji "止める"
+tomeru=$(tg_create_button "$aid" p "$dan3")
+
+# 4 段目: 検索結果（多いときは画面を指で動かす）
+p=()
+maki=$(tg_create_nested_scroll "$aid" p "$ue")
+ichiran=$(tg_create_linear "$aid" p "$maki")
+
+# 検索結果のボタンの id と、その動画の情報
+declare -A b_id=() b_title=() b_status=()
+
+# 選んだ動画の操作（小さな窓）
+mado=""
+declare -A m=()
+sentaku_id="" sentaku_title="" sentaku_status=""
+
+mado_wo_dasu() {
+    local dan
+    declare -A dp=([$tgc_activity_dialog]=true [$tgc_activity_tid]="$tid")
+    declare -a d=()
+    tg_activity_new dp d
+    mado=${d[0]}
+    p=()
+    dan=$(tg_create_linear "$mado" p)
+    moji "$sentaku_title"
+    tg_create_text "$mado" p "$dan" > /dev/null
+    m=()
+    moji "音だけ聞く";      m[kiku]=$(tg_create_button "$mado" p "$dan")
+    if [ "$sentaku_status" = "is_live" ] || [ "$sentaku_status" = "is_upcoming" ]; then
+        moji "ライブ配信中・配信前の動画は保存できません"
+        tg_create_text "$mado" p "$dan" > /dev/null
+    else
+        moji "音声を保存（M4A）"; m[onsei]=$(tg_create_button "$mado" p "$dan")
+        moji "動画を保存（1080p）"; m[douga]=$(tg_create_button "$mado" p "$dan")
+    fi
+    moji "YouTube で見る";  m[miru]=$(tg_create_button "$mado" p "$dan")
+    moji "閉じる";          m[tojiru]=$(tg_create_button "$mado" p "$dan")
+}
+
+mado_wo_tojiru() {
+    [ -n "$mado" ] && tg_activity_finish "$mado"
+    mado=""
+}
+
+kensaku_suru() {
+    local q line disp id status n=0
+    q=$(tg_view_get_text "$aid" "$kotoba")
+    if [ -z "${q//[[:space:]]/}" ]; then
+        tg_view_text "$aid" "$shirase" "検索する言葉を入れてください"
+        return
+    fi
+    tg_activity_hide_soft_keyboard "$aid"
+    tg_view_text "$aid" "$shirase" "検索中…（少し待ってください）"
+    tg_view_delete_children "$aid" "$ichiran"
+    b_id=() b_title=() b_status=()
+    while IFS=$'\t' read -r disp id status; do
+        [ -z "$id" ] && continue
+        moji "$disp"
+        b=$(tg_create_button "$aid" p "$ichiran")
+        b_id[$b]=$id
+        b_title[$b]=$disp
+        b_status[$b]=$status
+        n=$((n + 1))
+    done < <("$bash_path" "$ytfzf" --search "$q" 2> /dev/null)
+    if [ "$n" -eq 0 ]; then
+        tg_view_text "$aid" "$shirase" "見つかりませんでした（ネットや yt-dlp を確かめてください）"
+    else
+        tg_view_text "$aid" "$shirase" "${n} 件。聞きたい動画を押してください"
+    fi
+}
+
+mado_no_botan() {
+    local url="https://www.youtube.com/watch?v=$sentaku_id"
+    case "$1" in
+        "${m[kiku]:-}")
+            ura kiku "$url"
+            tg_view_text "$aid" "$shirase" "再生: $sentaku_title" ;;
+        "${m[onsei]:-x}")
+            ura hozon audio "$url" "$sentaku_title"
+            tg_view_text "$aid" "$shirase" "音声を保存中（終わったら通知で知らせます）" ;;
+        "${m[douga]:-x}")
+            ura hozon video "$url" "$sentaku_title"
+            tg_view_text "$aid" "$shirase" "動画を保存中（終わったら通知で知らせます）" ;;
+        "${m[miru]:-x}")
+            termux-open-url "$url" ;;
+        "${m[tojiru]:-x}") ;;
+        *) return ;;
+    esac
+    mado_wo_tojiru
+}
+
+# --- 押されたものに合わせて動く ---
+while ev=$(tg_msg_recv_event_blocking); do
+    IFS=$'\t' read -r shurui eaid eid < <(jq -r '[.type, (.value.aid // "" | tostring), (.value.id // "" | tostring)] | @tsv' <<< "$ev" 2> /dev/null)
+    case "$shurui" in
+        "$tgc_ev_destroy")
+            if [ "$eaid" = "$aid" ]; then exit 0; fi
+            [ "$eaid" = "$mado" ] && mado="" ;;
+        "$tgc_ev_click")
+            if [ -n "$mado" ] && [ "$eaid" = "$mado" ]; then
+                mado_no_botan "$eid"
+            elif [ "$eid" = "$kensaku" ]; then
+                kensaku_suru
+            elif [ "$eid" = "$yasumi" ]; then
+                "$bash_path" "$here/rimokon" yasumi
+            elif [ "$eid" = "$tomeru" ]; then
+                "$bash_path" "$here/rimokon" tomeru
+                tg_view_text "$aid" "$shirase" "止めました"
+            elif [ -n "${b_id[$eid]:-}" ]; then
+                sentaku_id=${b_id[$eid]}
+                sentaku_title=${b_title[$eid]}
+                sentaku_status=${b_status[$eid]}
+                mado_wo_tojiru
+                mado_wo_dasu
+            fi ;;
+    esac
+done
+exit 0

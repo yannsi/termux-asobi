@@ -16,7 +16,7 @@ check() { if grep -qF -- "$2" "$log"; then pass "$1"; else fail "$1（「$2」�
 check_not() { if grep -qF -- "$2" "$log"; then fail "$1（「$2」がある）"; else pass "$1"; fi; }
 
 # 偽物の部品: 呼ばれたことを log に書く
-for c in termux-vibrate termux-tts-speak termux-toast termux-notification termux-notification-remove \
+for c in termux-vibrate termux-tts-speak termux-toast termux-notification termux-notification-remove termux-open-url \
          termux-wake-lock termux-wake-unlock setsid; do
     printf '#!/usr/bin/env bash\necho "%s $*" >> "%s"\n' "$c" "$log" > "$fake/$c"
 done
@@ -152,13 +152,115 @@ if [ "$rc" = 1 ] && [[ "$out" == *"アドレス（https://…）がありませ�
 out=$(KYOUYUU_YTFZF=$fake/nai bash bin/kyouyuu "https://youtu.be/abc" < /dev/null)
 if [[ "$out" == *"yt-fzf が入っていません"* ]]; then pass "yt-fzf が無いと知らせる"; else fail "yt-fzf が無いときの表示: $out"; fi
 
+echo "gamen（Termux:GUI の画面）"
+# 偽物の yt-fzf: 呼ばれ方を記録し、FAKE_YT_RC で終わる。検索なら 2 件、保存なら保存先を出す
+cat > "$fake/yt-fzf" << EOF
+#!/usr/bin/env bash
+echo "yt-fzf \$*" >> "$log"
+case "\$1" in
+    --search) printf '[ch] 曲 [3:00]\tid1\tnot_live\n[LIVE] [ch] 配信\tid2\tis_live\n' ;;
+    --save) printf '\033[38;5;46m [ 完了 ] \033[0m\n  保存先: /dl/曲.m4a\n'
+            [ "\${FAKE_YT_RC:-0}" = 1 ] && echo "ERROR: Unable to download" ;;
+esac
+exit \${FAKE_YT_RC:-0}
+EOF
+# 偽物の Termux:GUI の部品（tgui-bash）。
+# 作った部品を log に「gui 作る 種類 id=番号 aid=… 文字=…」と書く。
+# 押したことにするのは FAKE_EVENTS の行（「click 文字」= その文字の部品を押す、「close」= 画面を閉じる）
+cat > "$fake/tgui-bash" << 'NISE'
+#!/usr/bin/env bash
+declare -r tgc_activity_tid=tid tgc_activity_dialog=dialog tgc_create_text=text
+declare -r tgc_create_vertical=vertical tgc_create_single_line=singleline
+declare -r tgc_view_wrap_content='"WRAP_CONTENT"' tgc_ev_click=click tgc_ev_destroy=destroy
+kazu="$(mktemp)"; echo 0 > "$kazu"
+kiroku() { echo "gui $*" >> "$log"; }
+tg__create() {
+    local -n tg_a="$3"; local n; n=$(( $(cat "$kazu") + 1 )); echo "$n" > "$kazu"
+    kiroku "作る $1 id=$n aid=$2 親=${4:-} 文字=${tg_a[text]:-}"; echo "$n"
+}
+tg_create_linear() { tg__create 段 "$@"; }
+tg_create_edit() { tg__create 入力欄 "$@"; }
+tg_create_button() { tg__create ボタン "$@"; }
+tg_create_text() { tg__create 文字 "$@"; }
+tg_create_nested_scroll() { tg__create 巻物 "$@"; }
+tg_activity_new() {
+    local -n tg_p="$1" tg_r="$2"; local n; n=$(( $(cat "$kazu") + 1 )); echo "$n" > "$kazu"
+    tg_r=("a$n" t1); kiroku "画面 a$n 小窓=${tg_p[dialog]:-false} tid=${tg_p[tid]:-}"
+}
+tg_activity_finish() { kiroku "閉じる $1"; }
+tg_activity_hide_soft_keyboard() { :; }
+tg_view_text() { kiroku "文字を変える $2 $3"; }
+tg_view_get_text() { echo "$FAKE_TEXT"; }
+tg_view_delete_children() { kiroku "中身を消す $2"; }
+tg_view_height() { :; }; tg_view_linear() { :; }; tg_view_margin() { :; }
+tg__main=(); tg__event=()
+exec 9<<< "$FAKE_EVENTS"
+tg_msg_recv_event_blocking() {
+    local line id aid
+    IFS= read -r line <&9 || return 1
+    if [ "$line" = close ]; then
+        aid=$(grep -o 'gui 画面 a[0-9]*' "$log" | head -1); aid=${aid#gui 画面 }
+        echo "{\"type\":\"destroy\",\"value\":{\"aid\":\"$aid\",\"finish\":true}}"; return 0
+    fi
+    id=$(grep -F "文字=${line#click }" "$log" | tail -1)
+    aid=${id#*aid=}; aid=${aid%% *}; id=${id#*id=}; id=${id%% *}
+    echo "{\"type\":\"click\",\"value\":{\"aid\":\"$aid\",\"id\":$id}}"
+}
+s="$1"; shift
+# shellcheck disable=SC1090
+. "$s" "$@"
+NISE
+chmod +x "$fake/yt-fzf" "$fake/tgui-bash"
+gamen() { : > "$log"; GAMEN_YTFZF="$fake/yt-fzf" GAMEN_TGUI="$fake/tgui-bash" log="$log" timeout 10 bash bin/gamen "$@" > /dev/null 2>&1; }
+
+FAKE_TEXT="沖縄 民謡" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\nclick 音声を保存（M4A）\nclose' gamen
+check "言葉で検索する" "yt-fzf --search 沖縄 民謡"
+check "検索結果をボタンにする" "文字=[ch] 曲 [3:00]"
+check "件数を知らせる" "2 件。聞きたい動画を押してください"
+check "選ぶと小さな窓が開く" "小窓=true tid=t1"
+mado=$(grep -o 'gui 画面 a[0-9]* 小窓=true' "$log" | cut -d' ' -f3)
+check "小窓に題名を出す" "aid=$mado 親=$(grep -o "作る 段 id=[0-9]* aid=$mado" "$log" | cut -d= -f2 | cut -d' ' -f1) 文字=[ch] 曲 [3:00]"
+check "音声の保存を裏で始める" "setsid nohup $b $root/bin/gamen hozon audio https://www.youtube.com/watch?v=id1 [ch] 曲 [3:00]"
+check "保存を始めたら小窓を閉じる" "gui 閉じる $mado"
+check_not "画面の中では保存を待たない" "yt-fzf --save"
+
+FAKE_TEXT="x" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\nclick 音だけ聞く\nclick 一時停止 / 再開\nclick 止める\nclose' gamen
+check "聞くを押すと裏で再生する" "setsid nohup $b $root/bin/gamen kiku https://www.youtube.com/watch?v=id1"
+check "一時停止ボタンはリモコンを使う" "socat"
+check "止めるボタンで mpv を止める" "pkill mpv"
+
+FAKE_TEXT="x" FAKE_EVENTS=$'click 検索\nclick [LIVE] [ch] 配信\nclick YouTube で見る\nclose' gamen
+check "配信中は保存できないと知らせる" "文字=ライブ配信中・配信前の動画は保存できません"
+check_not "配信中は保存ボタンを出さない" "文字=音声を保存"
+check "YouTube で見る" "termux-open-url https://www.youtube.com/watch?v=id2"
+
+FAKE_TEXT="  " FAKE_EVENTS=$'click 検索\nclose' gamen
+check "言葉が空なら知らせる" "検索する言葉を入れてください"
+check_not "言葉が空なら検索しない" "yt-fzf --search"
+
+: > "$log"; GAMEN_TGUI="$fake/nai" bash bin/gamen > "$fake/out" 2>&1
+if grep -q "pkg install termux-gui-bash" "$fake/out"; then pass "部品が無ければ入れ方を出す"; else fail "部品が無いときの表示"; fi
+
+# 裏で動く部分
+: > "$log"; GAMEN_YTFZF="$fake/yt-fzf" bash bin/gamen hozon audio "https://youtu.be/a" "曲" > /dev/null 2>&1
+check "保存は yt-fzf に任せる" "yt-fzf --save audio https://youtu.be/a"
+check "保存できたら通知でファイル名を知らせる" "--title 音声を保存しました --content 曲.m4a"
+: > "$log"; FAKE_YT_RC=3 GAMEN_YTFZF="$fake/yt-fzf" bash bin/gamen hozon video "https://youtu.be/a" "曲" > /dev/null 2>&1
+check "同じ名前のファイルがあれば知らせる" "--title 同じ名前のファイルがもうあります --content 曲"
+: > "$log"; FAKE_YT_RC=1 GAMEN_YTFZF="$fake/yt-fzf" bash bin/gamen hozon video "https://youtu.be/a" "曲" > /dev/null 2>&1
+check "保存できなければ知らせる" "--title 動画を保存できませんでした --content 曲 / ERROR: Unable to download"
+: > "$log"; GAMEN_YTFZF="$fake/yt-fzf" bash bin/gamen kiku "https://youtu.be/a" > /dev/null 2>&1
+check "聞く前に、いま鳴っている音を止める" "pkill mpv"
+check "聞くときはリモコンを出す" "termux-notification --id termux-asobi-rimokon"
+check "音だけ再生は yt-fzf に任せる" "yt-fzf --listen https://youtu.be/a"
+
 echo "settei（install.sh の設定づくり）"
 h=$(mktemp -d)
 HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
 HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
 if [ "$(grep -c '^input-ipc-server=~~/socket$' "$h/.config/mpv/mpv.conf")" = 1 ]; then
     pass "mpv の設定を 1 回だけ足す"; else fail "mpv の設定: $(cat "$h/.config/mpv/mpv.conf")"; fi
-for b in yt-fzf tasks/振ったら止める tasks/電池見張り tasks/見張りをやめる tasks/リモコンを出す; do
+for b in yt-fzf "yt-fzf 画面" tasks/振ったら止める tasks/電池見張り tasks/見張りをやめる tasks/リモコンを出す; do
     if [ -x "$h/.shortcuts/$b" ] && [ "$(head -1 "$h/.shortcuts/$b")" = "#!/p/bin/bash" ]; then
         pass "ボタン $b"; else fail "ボタン $b が無いか、1 行目が違う"; fi
 done
