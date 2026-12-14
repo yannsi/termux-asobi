@@ -10,7 +10,8 @@
 #   yt-fzf --search 言葉 / --listen URL / --save audio|video URL
 #
 # 中で使うもの（手で打たなくてよい）:
-#   gamen hozon audio|video URL 題名   裏で保存して、終わったら通知で知らせる
+#   gamen hozon audio|video URL 題名 形式   裏で保存して、終わったら通知で知らせる
+#                                          （形式は yt-fzf --save と同じ。mp3 / 720 など）
 #   gamen kiku URL                     裏で音だけ再生する（いま鳴っている音は止める）
 #
 # tg_ で始まる関数と tgc_ で始まる決まった値は、tgui-bash が用意する（ここでは作らない）
@@ -29,10 +30,10 @@ iro_nashi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 # --- 裏で保存する ---
 hozon() {
-    local mode="$1" url="$2" title="$3" out rc saki shurui="音声"
+    local mode="$1" url="$2" title="$3" katachi="${4:-}" out rc saki shurui="音声"
     [ "$mode" = "video" ] && shurui="動画"
-    termux-toast "${shurui}の保存を始めました"
-    out=$("$bash_path" "$ytfzf" --save "$mode" "$url" 2>&1)
+    termux-toast "${shurui}の保存を始めました${katachi:+（$katachi）}"
+    out=$("$bash_path" "$ytfzf" --save "$mode" "$url" ${katachi:+"$katachi"} 2>&1)
     rc=$?
     out=$(iro_nashi <<< "$out")
     saki=$(grep -o '保存先: .*' <<< "$out" | tail -1)
@@ -58,7 +59,7 @@ kiku() {
 }
 
 case "${1:-}" in
-    hozon) hozon "$2" "$3" "${4:-}"; exit ;;
+    hozon) hozon "$2" "$3" "${4:-}" "${5:-}"; exit ;;
     kiku)  kiku "$2"; exit ;;
 esac
 
@@ -205,6 +206,16 @@ tsukuru ichiran tg_create_linear "$aid" p "$maki"
 # 検索結果のボタンの id と、その動画の情報
 declare -A b_id=() b_title=() b_status=()
 
+# 保存の形式・画質の選び方（「ボタンの文字<TAB>yt-fzf --save に渡す値」）
+onsei_katachi=$'MP3（どの機器でも聞ける）\tmp3
+M4A（元の音のまま）\tm4a
+BEST（元の音のまま・いちばん良い音）\tbest
+WAV（編集用・ファイルが大きい）\twav
+FLAC（編集用・ファイルが大きい）\tflac'
+douga_katachi=$'1080p\t1080
+720p（ファイルが小さめ）\t720
+最高画質（4K など。見られない機器もある）\tbest'
+
 # 選んだ動画の操作（小さな窓）
 mado=""
 declare -A m=()
@@ -224,8 +235,8 @@ mado_wo_dasu() {
         moji "ライブ配信中・配信前の動画は保存できません"
         tsukuru b tg_create_text "$mado" p "$dan"
     else
-        moji "音声を保存（M4A）";   tsukuru "m[onsei]" tg_create_button "$mado" p "$dan"
-        moji "動画を保存（1080p）"; tsukuru "m[douga]" tg_create_button "$mado" p "$dan"
+        moji "音声を保存…（形式を選ぶ）"; tsukuru "m[onsei]" tg_create_button "$mado" p "$dan"
+        moji "動画を保存…（画質を選ぶ）"; tsukuru "m[douga]" tg_create_button "$mado" p "$dan"
     fi
     moji "YouTube で見る";  tsukuru "m[miru]" tg_create_button "$mado" p "$dan"
     moji "閉じる";          tsukuru "m[tojiru]" tg_create_button "$mado" p "$dan"
@@ -234,6 +245,44 @@ mado_wo_dasu() {
 mado_wo_tojiru() {
     [ -n "$mado" ] && tg_activity_finish "$mado"
     mado=""
+}
+
+# 形式・画質を選ぶ窓: katachi_wo_dasu audio|video
+katachi_mado=""
+katachi_shurui=""
+declare -A k_botan=()
+katachi_wo_dasu() {
+    local dan b moji_ atai
+    declare -A kp=([$tgc_activity_dialog]=true [$tgc_activity_tid]="$tid")
+    hiraku kp katachi_mado || return
+    katachi_shurui="$1"
+    k_botan=()
+    p=()
+    tsukuru dan tg_create_linear "$katachi_mado" p
+    if [ "$1" = "video" ]; then moji "動画の画質を選んでください"; else moji "音声の形式を選んでください"; fi
+    tsukuru b tg_create_text "$katachi_mado" p "$dan"
+    while IFS=$'\t' read -r moji_ atai; do
+        moji "$moji_"
+        tsukuru b tg_create_button "$katachi_mado" p "$dan"
+        k_botan[$b]=$atai
+    done <<< "$([ "$1" = "video" ] && echo "$douga_katachi" || echo "$onsei_katachi")"
+    moji "やめる"
+    tsukuru b tg_create_button "$katachi_mado" p "$dan"
+}
+
+katachi_wo_tojiru() {
+    [ -n "$katachi_mado" ] && tg_activity_finish "$katachi_mado"
+    katachi_mado=""
+}
+
+katachi_no_botan() {
+    local url="https://www.youtube.com/watch?v=$sentaku_id" shurui="音声"
+    [ "$katachi_shurui" = "video" ] && shurui="動画"
+    if [ -n "${k_botan[$1]:-}" ]; then
+        ura hozon "$katachi_shurui" "$url" "$sentaku_title" "${k_botan[$1]}"
+        tg_view_text "$aid" "$shirase" "${shurui}を保存中（終わったら通知で知らせます）"
+    fi
+    katachi_wo_tojiru
 }
 
 kensaku_suru() {
@@ -273,11 +322,13 @@ mado_no_botan() {
             ura kiku "$url"
             tg_view_text "$aid" "$shirase" "再生: $sentaku_title" ;;
         "${m[onsei]:-x}")
-            ura hozon audio "$url" "$sentaku_title"
-            tg_view_text "$aid" "$shirase" "音声を保存中（終わったら通知で知らせます）" ;;
+            mado_wo_tojiru
+            katachi_wo_dasu audio
+            return ;;
         "${m[douga]:-x}")
-            ura hozon video "$url" "$sentaku_title"
-            tg_view_text "$aid" "$shirase" "動画を保存中（終わったら通知で知らせます）" ;;
+            mado_wo_tojiru
+            katachi_wo_dasu video
+            return ;;
         "${m[miru]:-x}")
             termux-open-url "$url" ;;
         "${m[tojiru]:-x}") ;;
@@ -292,10 +343,13 @@ while matsu ev; do
     case "$shurui" in
         "$tgc_ev_destroy")
             if [ "$eaid" = "$aid" ]; then break; fi
-            [ "$eaid" = "$mado" ] && mado="" ;;
+            [ "$eaid" = "$mado" ] && mado=""
+            [ "$eaid" = "$katachi_mado" ] && katachi_mado="" ;;
         "$tgc_ev_click")
             if [ -n "$mado" ] && [ "$eaid" = "$mado" ]; then
                 mado_no_botan "$eid"
+            elif [ -n "$katachi_mado" ] && [ "$eaid" = "$katachi_mado" ]; then
+                katachi_no_botan "$eid"
             elif [ "$eid" = "$kensaku" ]; then
                 kensaku_suru
             elif [ "$eid" = "$yasumi" ]; then
@@ -308,6 +362,7 @@ while matsu ev; do
                 sentaku_title=${b_title[$eid]}
                 sentaku_status=${b_status[$eid]}
                 mado_wo_tojiru
+                katachi_wo_tojiru
                 mado_wo_dasu
             fi ;;
     esac

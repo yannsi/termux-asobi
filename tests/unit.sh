@@ -256,15 +256,19 @@ NISE
 chmod +x "$fake/yt-fzf" "$fake/tgui-bash"
 gamen() { : > "$log"; GAMEN_YTFZF="$fake/yt-fzf" GAMEN_TGUI="$fake/tgui-bash" log="$log" timeout 10 bash bin/gamen "$@" > /dev/null 2>&1; }
 
-FAKE_TEXT="沖縄 民謡" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\nclick 音声を保存（M4A）\nclose' gamen
+FAKE_TEXT="沖縄 民謡" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\nclick 音声を保存…（形式を選ぶ）\nclick MP3（どの機器でも聞ける）\nclose' gamen
 check "言葉で検索する" "yt-fzf --search 沖縄 民謡"
 check "検索結果をボタンにする" "文字=[ch] 曲 [3:00]"
 check "件数を知らせる" "2 件。聞きたい動画を押してください"
 check "選ぶと小さな窓が開く" "小窓=true tid=100"
 mado=$(grep -o 'gui 画面 [0-9]* 小窓=true' "$log" | cut -d' ' -f3)
 check "小窓に題名を出す" "aid=$mado 親=$(grep -o "作る LinearLayout id=[0-9]* aid=$mado" "$log" | cut -d= -f2 | cut -d' ' -f1) 文字=[ch] 曲 [3:00]"
-check "音声の保存を裏で始める" "setsid nohup $b $root/bin/gamen hozon audio https://www.youtube.com/watch?v=id1 [ch] 曲 [3:00]"
-check "保存を始めたら小窓を閉じる" "gui 閉じる $mado"
+check "音声の形式を聞く" "文字=音声の形式を選んでください"
+check "形式は 5 つから選べる" "文字=FLAC（編集用・ファイルが大きい）"
+check "選んだ形式で、音声の保存を裏で始める" "setsid nohup $b $root/bin/gamen hozon audio https://www.youtube.com/watch?v=id1 [ch] 曲 [3:00] mp3"
+check "形式を聞くときは小窓を閉じる" "gui 閉じる $mado"
+katachi=$(grep -o 'gui 画面 [0-9]* 小窓=true' "$log" | sed -n 2p | cut -d' ' -f3)
+check "保存を始めたら形式の窓を閉じる" "gui 閉じる $katachi"
 check_not "画面の中では保存を待たない" "yt-fzf --save"
 check_not "Termux:GUI の返事を子のシェルで読まない" "子のシェルで読んだ"
 
@@ -273,9 +277,17 @@ check "聞くを押すと裏で再生する" "setsid nohup $b $root/bin/gamen ki
 check "一時停止ボタンはリモコンを使う" "socat"
 check "止めるボタンで mpv を止める" "pkill mpv"
 
+FAKE_TEXT="x" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\nclick 動画を保存…（画質を選ぶ）\nclick 720p（ファイルが小さめ）\nclose' gamen
+check "動画の画質を聞く" "文字=動画の画質を選んでください"
+check "選んだ画質で、動画の保存を裏で始める" "setsid nohup $b $root/bin/gamen hozon video https://www.youtube.com/watch?v=id1 [ch] 曲 [3:00] 720"
+
+FAKE_TEXT="x" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\nclick 動画を保存…（画質を選ぶ）\nclick やめる\nclose' gamen
+check_not "やめるなら保存しない" "hozon"
+
 FAKE_TEXT="x" FAKE_EVENTS=$'click 検索\nclick [LIVE] [ch] 配信\nclick YouTube で見る\nclose' gamen
 check "配信中は保存できないと知らせる" "文字=ライブ配信中・配信前の動画は保存できません"
 check_not "配信中は保存ボタンを出さない" "文字=音声を保存"
+check_not "配信中は動画の保存ボタンも出さない" "文字=動画を保存"
 check "YouTube で見る" "termux-open-url https://www.youtube.com/watch?v=id2"
 
 FAKE_TEXT="  " FAKE_EVENTS=$'click 検索\nclose' gamen
@@ -288,6 +300,9 @@ if grep -q "pkg install termux-gui-bash" "$fake/out"; then pass "部品が無け
 # 裏で動く部分
 : > "$log"; GAMEN_YTFZF="$fake/yt-fzf" bash bin/gamen hozon audio "https://youtu.be/a" "曲" > /dev/null 2>&1
 check "保存は yt-fzf に任せる" "yt-fzf --save audio https://youtu.be/a"
+: > "$log"; GAMEN_YTFZF="$fake/yt-fzf" bash bin/gamen hozon audio "https://youtu.be/a" "曲" flac > /dev/null 2>&1
+check "選んだ形式を yt-fzf に渡す" "yt-fzf --save audio https://youtu.be/a flac"
+check "形式も知らせる" "termux-toast 音声の保存を始めました（flac）"
 check "保存できたら通知でファイル名を知らせる" "--title 音声を保存しました --content 曲.m4a"
 : > "$log"; FAKE_YT_RC=3 GAMEN_YTFZF="$fake/yt-fzf" bash bin/gamen hozon video "https://youtu.be/a" "曲" > /dev/null 2>&1
 check "同じ名前のファイルがあれば知らせる" "--title 同じ名前のファイルがもうあります --content 曲"
