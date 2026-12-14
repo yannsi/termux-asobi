@@ -30,3 +30,4 @@ ls "$here/bin"
 echo
 echo "※ スマホに「Termux:API」アプリ（F-Droid）も入っている必要があります。"
 echo "※ ホーム画面のボタンを使うときは「Termux:Widget」アプリ（F-Droid）も入れます。"
+echo "※ YouTube アプリの「共有」→「Termux」で yt-fzf が開きます（yt-fzf 1.6.0 以上）。"

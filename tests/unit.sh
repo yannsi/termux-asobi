@@ -137,6 +137,21 @@ out=$(FAKE_RUNNING=denchi bash bin/mihari 2>/dev/null)
 if [[ "$out" == *"振ったら止める見張り: 止まっています"* && "$out" == *"電池の見張り: 動いています"* ]]; then
     pass "動いている見張りを表示する"; else fail "表示が違う: $out"; fi
 
+echo "kyouyuu（共有から yt-fzf を開く）"
+yf="$fake/yt-fzf-nise"
+printf '#!/usr/bin/env bash\necho "yt-fzf $*" >> "%s"\n' "$log" > "$yf"
+: > "$log"; KYOUYUU_YTFZF=$yf bash bin/kyouyuu "曲の題名 https://youtu.be/abc?si=xyz" < /dev/null > /dev/null
+check "文字の中から URL を取り出して yt-fzf に渡す" "yt-fzf https://youtu.be/abc?si=xyz"
+check "通知にリモコンを出す" "termux-notification --id termux-asobi-rimokon"
+: > "$log"; KYOUYUU_YTFZF=$yf bash bin/kyouyuu "https://www.youtube.com/watch?v=abc&list=PL1" < /dev/null > /dev/null
+check "& の入った URL もそのまま渡す" "yt-fzf https://www.youtube.com/watch?v=abc&list=PL1"
+: > "$log"; out=$(KYOUYUU_YTFZF=$yf bash bin/kyouyuu "ただの文字" < /dev/null); rc=$?
+check_not "URL が無ければ yt-fzf を開かない" "yt-fzf"
+if [ "$rc" = 1 ] && [[ "$out" == *"アドレス（https://…）がありませんでした"* ]]; then
+    pass "URL が無いと知らせる"; else fail "URL が無いときの表示: $out"; fi
+out=$(KYOUYUU_YTFZF=$fake/nai bash bin/kyouyuu "https://youtu.be/abc" < /dev/null)
+if [[ "$out" == *"yt-fzf が入っていません"* ]]; then pass "yt-fzf が無いと知らせる"; else fail "yt-fzf が無いときの表示: $out"; fi
+
 echo "settei（install.sh の設定づくり）"
 h=$(mktemp -d)
 HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
@@ -158,6 +173,12 @@ printf 'input-ipc-server=/tmp/my-sock\n' > "$h/.config/mpv/mpv.conf"
 HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
 if [ "$(cat "$h/.config/mpv/mpv.conf")" = "input-ipc-server=/tmp/my-sock" ]; then
     pass "自分で書いた mpv の設定は変えない"; else fail "mpv の設定を書きかえてしまった"; fi
+o="$h/bin/termux-url-opener"
+if [ -x "$o" ] && [ "$(head -1 "$o")" = "#!/p/bin/bash" ] && grep -qxF "exec \"/p/bin/bash\" \"$root/bin/kyouyuu\" \"\$@\"" "$o"; then
+    pass "共有の受け口は bash 名指しで kyouyuu を呼ぶ"; else fail "共有の受け口の中身: $(cat "$o")"; fi
+printf '#!/bin/sh\necho jibun\n' > "$o"
+HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
+if grep -qx "echo jibun" "$o"; then pass "自分で作った共有の受け口は変えない"; else fail "自分の termux-url-opener を書きかえてしまった"; fi
 rm -rf "$h"
 
 echo "rimokon と本物の mpv（mpv と socat があるときだけ）"

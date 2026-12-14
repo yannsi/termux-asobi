@@ -35,6 +35,7 @@ git pull
 | `rimokon` | 通知に yt-fzf のリモコンを出す（一時停止/再開・止める・消す） |
 | `mihari furu` / `mihari denchi` | 見張りを裏で始める（2 つ目の画面がいらない） |
 | `mihari yame` | 裏の見張りを全部やめる。`mihari` だけなら、動いているかを表示 |
+| `kyouyuu` | 共有された動画を yt-fzf で開く（ふだんは下の「共有」から自動で動く） |
 
 `denchi` と `furu` は Ctrl+C で終わります。
 
@@ -53,6 +54,18 @@ F-Droid から **Termux:Widget** を入れ、`bash install.sh` を打つと、�
 
 通知のリモコンのボタンも、Termux の画面を開かずに動きます。
 リモコンのために、install.sh が mpv の設定（`~/.config/mpv/mpv.conf`）に 1 行足します。
+
+## YouTube アプリの「共有」から yt-fzf を開く
+
+`bash install.sh` を打つと、共有の受け口（`~/bin/termux-url-opener`）ができます。
+
+1. YouTube アプリで動画を開き、「共有」を押す
+2. 一覧から「Termux」を選ぶ
+3. Termux が開き、その動画の yt-fzf の操作メニュー（再生・保存）が出る
+
+保存が終わったら BACK でいつものメニューに戻ります。通知のリモコンも一緒に出ます。
+yt-fzf は 1.6.0 以上が要ります（`cd ~/yt-fzf-sh` → `git pull` → `bash install.sh`）。
+自分で作った `termux-url-opener` があるときは、上書きしません。
 
 ### furu の使い方
 

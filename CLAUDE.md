@@ -17,6 +17,7 @@ Android の Termux で、Termux:API を使ってスマホの機能を bash か�
 
 - `rimokon`: mpv.conf の `input-ipc-server=~~/socket`（~/.config/mpv/socket）に socat で JSON の命令を送る。止めるのは furu と同じ `pkill mpv`
 - `mihari`: `setsid nohup` で裏で動かし、`pgrep -f "$here/<道具>"` で動いているかを見る。始めるとき `termux-wake-lock`、やめるとき `termux-wake-unlock`
+- `kyouyuu`: Termux は「共有」で届いた URL を `~/bin/termux-url-opener` に渡す。settei.sh がこれを作り（目印の行が無い自作のものは上書きしない）、中で `kyouyuu` を bash 名指しで呼ぶ。kyouyuu は最初の http(s) の URL を取り出し、rimokon を出してから `$PREFIX/bin/yt-fzf URL`（yt-fzf 1.6.0〜）を bash 名指しで開く
 - Termux:Widget: `~/.shortcuts/` は画面が開く、`~/.shortcuts/tasks/` は裏で動く。1 行目は `$PREFIX/bin/bash` の絶対パス
 - tests/unit.sh は mpv と socat があれば本物の mpv でも rimokon を試す（GitHub の自動チェックでは入れている）
 

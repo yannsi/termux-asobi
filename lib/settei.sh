@@ -2,6 +2,7 @@
 # install.sh から呼ばれる設定づくり（何回やってもよい）
 #   1. mpv に「外から命令を受け付ける口（ソケット）」を付ける（rimokon 用）
 #   2. Termux:Widget のボタン（ホーム画面から動かすスクリプト）を作る
+#   3. 「共有」の受け口 ~/bin/termux-url-opener を作る（kyouyuu 用）
 #
 # ボタンの置き場所:
 #   ~/.shortcuts/        押すと Termux の画面が開いて動く
@@ -45,3 +46,18 @@ botan "$HOME/.shortcuts/tasks" "見張りをやめる" "\"$bash_path\" \"$bin/mi
 botan "$HOME/.shortcuts/tasks" "リモコンを出す" "\"$bash_path\" \"$bin/rimokon\""
 
 echo "ホーム画面のボタン: 5 つ作りました"
+
+# 3. 「共有」の受け口
+# YouTube アプリなどで「共有」→「Termux」を選ぶと、Termux はこのファイルに URL を渡して動かす。
+# 自分で作った termux-url-opener があるときは、上書きしない（目印の行で見分ける）。
+mejirushi="# termux-asobi の共有の受け口"
+opener="$HOME/bin/termux-url-opener"
+mkdir -p "$HOME/bin"
+if [ -e "$opener" ] && ! grep -qF "$mejirushi" "$opener"; then
+    echo "共有の受け口: 自分で作った $opener があるので、そのままにします"
+else
+    printf '#!%s\n%s（bash install.sh で作り直されます）\nexec "%s" "%s" "$@"\n' \
+        "$bash_path" "$mejirushi" "$bash_path" "$bin/kyouyuu" > "$opener"
+    chmod 700 "$opener"
+    echo "共有の受け口: YouTube アプリの「共有」→「Termux」で yt-fzf が開きます"
+fi

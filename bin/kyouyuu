@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# kyouyuu（共有）— YouTube アプリなどの「共有」→「Termux」で届いた動画を yt-fzf で開く
+#
+# Termux は、共有されたアドレスを ~/bin/termux-url-opener に渡して動かす。
+# そのファイルは install.sh（lib/settei.sh）が作り、中でこの道具を呼ぶ。
+# 手で試すとき: kyouyuu https://youtu.be/xxxxxxxxxxx
+#
+# 届いた文字の中から、最初の http:// か https:// のアドレスを取り出す。
+# （アプリによっては「題名 https://…」のように文字が付いてくるため）
+
+here=$(cd "$(dirname "$(realpath "$0")")" && pwd)
+bash_path=${BASH:-bash}
+ytfzf=${KYOUYUU_YTFZF:-${PREFIX:-/data/data/com.termux/files/usr}/bin/yt-fzf}
+
+url=""
+for a in "$@"; do
+    if [[ "$a" =~ (https?://[^[:space:]]+) ]]; then
+        url=${BASH_REMATCH[1]}
+        break
+    fi
+done
+
+if [ -z "$url" ]; then
+    echo "共有された中に、動画のアドレス（https://…）がありませんでした。"
+    echo "届いたもの: $*"
+    echo "（キーを押すと閉じます）"
+    read -rsn 1
+    exit 1
+fi
+
+if [ ! -f "$ytfzf" ]; then
+    echo "yt-fzf が入っていません。yt-fzf-sh のフォルダで bash install.sh を打ってください。"
+    echo "（キーを押すと閉じます）"
+    read -rsn 1
+    exit 1
+fi
+
+# 音だけ再生（LISTEN）を選んだときに使えるよう、通知にリモコンを出しておく
+"$bash_path" "$here/rimokon" > /dev/null 2>&1
+
+# ボタンや共有から動くときは termux-exec の手助けが無いことがあるので、bash を名指しする
+exec "$bash_path" "$ytfzf" "$url"
