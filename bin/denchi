@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# denchi — 電池が減ったら、震えて声で知らせる
+#
+# 使い方:
+#   denchi        残り 20% 以下になったら知らせる
+#   denchi 50     残り 50% 以下になったら知らせる（試すときは 100）
+#   Ctrl+C で終わる
+#
+# 5 分ごとに電池を調べ、基準以下で充電中でなければ知らせる。
+# 充電するまで 5 分ごとに知らせ続ける。
+
+genkai=${1:-20}
+kankaku=${DENCHI_KANKAKU:-300}   # 調べる間隔（秒）
+
+if ! [[ "$genkai" =~ ^[0-9]+$ ]]; then
+    echo "数字で指定してください（例: denchi 20）" >&2
+    exit 1
+fi
+
+echo "電池を見張っています（${genkai}% 以下で知らせます。終わるときは Ctrl+C）"
+while true; do
+    b=$(termux-battery-status)
+    p=$(echo "$b" | jq .percentage)
+    s=$(echo "$b" | jq -r .status)
+    if [ "$p" -le "$genkai" ] && [ "$s" != "CHARGING" ]; then
+        termux-vibrate -f
+        termux-tts-speak "電池が残り${p}パーセントです。充電してください"
+    fi
+    sleep "$kankaku"
+done

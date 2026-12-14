@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# furu — スマホを振ったら、yt-fzf の再生（mpv）を止める
+#
+# 使い方:
+#   furu          強く振ったら止める（揺れの強さ 20 より大きいとき）
+#   furu 25       基準を変える（歩いただけで止まるなら大きく、止まりにくいなら小さく）
+#   furu miru     揺れの強さの数字を流して見るだけ（基準を決めるとき用）
+#   Ctrl+C で終わる（センサーも自動で止める）
+#
+# 加速度センサーの 3 方向の数字をまとめて「揺れの強さ」1 つにする。
+# 置いているときは約 9（重力の分）、強く振ると 20 を超える。
+
+sensor=${FURU_SENSOR:-Accelerometer}
+
+# 揺れの強さ（3 方向の力を合わせた大きさ）を 1 行に 1 つずつ出す
+tsuyosa() {
+    termux-sensor -s "$sensor" -d 100 \
+    | jq --unbuffered '.[].values | map(.*.) | add | sqrt | floor'
+}
+
+owari() {
+    termux-sensor -c >/dev/null 2>&1
+    exit 0
+}
+trap owari INT TERM
+
+if [ "${1:-}" = "miru" ]; then
+    echo "揺れの強さを出します（終わるときは Ctrl+C）"
+    tsuyosa
+    owari
+fi
+
+genkai=${1:-20}
+if ! [[ "$genkai" =~ ^[0-9]+$ ]]; then
+    echo "数字か miru で指定してください（例: furu 25）" >&2
+    exit 1
+fi
+
+echo "振ったら再生を止めます（基準 ${genkai}。終わるときは Ctrl+C）"
+tsuyosa | while read -r m; do
+    if (( m > genkai )); then
+        if pkill mpv; then
+            termux-vibrate -f -d 300
+            termux-toast "再生を止めました"
+        fi
+        sleep 2
+    fi
+done
+owari
