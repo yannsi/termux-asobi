@@ -164,48 +164,91 @@ case "\$1" in
 esac
 exit \${FAKE_YT_RC:-0}
 EOF
-# 偽物の Termux:GUI の部品（tgui-bash）。
-# 作った部品を log に「gui 作る 種類 id=番号 aid=… 文字=…」と書く。
-# 押したことにするのは FAKE_EVENTS の行（「click 文字」= その文字の部品を押す、「close」= 画面を閉じる）
+# 偽物の Termux:GUI の部品（tgui-bash）。本物と同じく、返事と知らせを coproc（裏で動く相手との
+# つなぎ口）で受け渡す。子のシェルの中から返事を読むと、本物のスマホと同じく失敗させる
+# （log に「子のシェルで読んだ」と書く）。
+# 作った部品は log に「gui 作る 種類 id=番号 aid=… 親=… 文字=…」と書く。
+# 押したことにするのは FAKE_EVENTS の行（「click 文字」= その文字の部品を押す、「close」= 画面を閉じる）。
+# 押す前に、その文字の部品ができるのを待つ。
 cat > "$fake/tgui-bash" << 'NISE'
 #!/usr/bin/env bash
 declare -r tgc_activity_tid=tid tgc_activity_dialog=dialog tgc_create_text=text
 declare -r tgc_create_vertical=vertical tgc_create_single_line=singleline
 declare -r tgc_view_wrap_content='"WRAP_CONTENT"' tgc_ev_click=click tgc_ev_destroy=destroy
-kazu="$(mktemp)"; echo 0 > "$kazu"
+RS=$'\x1e'
 kiroku() { echo "gui $*" >> "$log"; }
-tg__create() {
-    local -n tg_a="$3"; local n; n=$(( $(cat "$kazu") + 1 )); echo "$n" > "$kazu"
-    kiroku "作る $1 id=$n aid=$2 親=${4:-} 文字=${tg_a[text]:-}"; echo "$n"
+# 返事をする相手: 届いた命令（JSON）を見て、作ったものを記録し、返事が要るものには返事をする
+kotaeru() {
+    local m n=0 meth text
+    while IFS= read -r -d "$RS" m; do
+        meth=$(jq -r '.method' <<< "$m")
+        case "$meth" in
+            newActivity)
+                n=$((n + 1))
+                kiroku "画面 $n 小窓=$(jq -r '.params.dialog // false' <<< "$m") tid=$(jq -r '.params.tid // ""' <<< "$m")"
+                if [ "$(jq -r '.params.tid // ""' <<< "$m")" = "" ]; then printf '[%s,100]%s' "$n" "$RS"; else printf '%s%s' "$n" "$RS"; fi ;;
+            create*)
+                n=$((n + 1))
+                text=$(jq -r '.params.text // ""' <<< "$m")
+                kiroku "作る ${meth#create} id=$n aid=$(jq -r '.params.aid' <<< "$m") 親=$(jq -r '.params.parent // ""' <<< "$m") 文字=$text"
+                printf '%s%s' "$n" "$RS" ;;
+            getText) printf '%s%s' "$(jq -n --arg t "$FAKE_TEXT" '$t')" "$RS" ;;
+            setText) kiroku "文字を変える $(jq -r '.params.id' <<< "$m") $(jq -r '.params.text' <<< "$m")" ;;
+            finishActivity) kiroku "閉じる $(jq -r '.params.aid' <<< "$m")" ;;
+            deleteChildren) kiroku "中身を消す $(jq -r '.params.id' <<< "$m")" ;;
+        esac
+    done
 }
-tg_create_linear() { tg__create 段 "$@"; }
-tg_create_edit() { tg__create 入力欄 "$@"; }
-tg_create_button() { tg__create ボタン "$@"; }
-tg_create_text() { tg__create 文字 "$@"; }
-tg_create_nested_scroll() { tg__create 巻物 "$@"; }
-tg_activity_new() {
-    local -n tg_p="$1" tg_r="$2"; local n; n=$(( $(cat "$kazu") + 1 )); echo "$n" > "$kazu"
-    tg_r=("a$n" t1); kiroku "画面 a$n 小窓=${tg_p[dialog]:-false} tid=${tg_p[tid]:-}"
-}
-tg_activity_finish() { kiroku "閉じる $1"; }
-tg_activity_hide_soft_keyboard() { :; }
-tg_view_text() { kiroku "文字を変える $2 $3"; }
-tg_view_get_text() { echo "$FAKE_TEXT"; }
-tg_view_delete_children() { kiroku "中身を消す $2"; }
-tg_view_height() { :; }; tg_view_linear() { :; }; tg_view_margin() { :; }
-tg__main=(); tg__event=()
-exec 9<<< "$FAKE_EVENTS"
-tg_msg_recv_event_blocking() {
+# 知らせを出す相手
+shiraseru() {
     local line id aid
-    IFS= read -r line <&9 || return 1
-    if [ "$line" = close ]; then
-        aid=$(grep -o 'gui 画面 a[0-9]*' "$log" | head -1); aid=${aid#gui 画面 }
-        echo "{\"type\":\"destroy\",\"value\":{\"aid\":\"$aid\",\"finish\":true}}"; return 0
-    fi
-    id=$(grep -F "文字=${line#click }" "$log" | tail -1)
-    aid=${id#*aid=}; aid=${aid%% *}; id=${id#*id=}; id=${id%% *}
-    echo "{\"type\":\"click\",\"value\":{\"aid\":\"$aid\",\"id\":$id}}"
+    while IFS= read -r line; do
+        if [ "$line" = close ]; then
+            printf '{"type":"destroy","value":{"aid":1,"finish":true}}%s' "$RS"; continue
+        fi
+        # sleep は偽物（親を止める）なので、本物を呼ぶ
+        for _ in $(command -p seq 100); do grep -qF "文字=${line#click }" "$log" && break; command -p sleep 0.05; done
+        id=$(grep -F "文字=${line#click }" "$log" | tail -1)
+        aid=${id#*aid=}; aid=${aid%% *}; id=${id#*id=}; id=${id%% *}
+        printf '{"type":"click","value":{"aid":%s,"id":%s}}%s' "$aid" "$id" "$RS"
+    done <<< "$FAKE_EVENTS"
+    command -p sleep 5
 }
+coproc tg__main { kotaeru; }
+exec 3>&2 2>/dev/null
+coproc tg__event { exec 2>&3 3>&-; shiraseru; }
+exec 2>&3 3>&-
+# 終わるときは、返事をする相手が残りの命令を記録し終えるのを待つ
+owari() { local p="$tg__main_PID" q="$tg__event_PID"; eval "exec ${tg__main[1]}>&-"; wait "$p" 2> /dev/null; kill "$q" 2> /dev/null; }
+trap owari EXIT
+tg_json_send() {
+    local s='{"method":"'"$1"'","params":{' k
+    if [ -n "${2:-}" ]; then local -n tg_jp="$2"; for k in "${!tg_jp[@]}"; do s+='"'"$k"'":'"${tg_jp[$k]},"; done; fi
+    s="${s%,}}}"
+    printf '%s%s' "$s" "$RS" >&"${tg__main[1]}"
+}
+tg_str_quote() { jq -n --arg t "$1" '$t'; }
+tg_msg_recv() {
+    [ "$BASH_SUBSHELL" -eq 0 ] || kiroku "子のシェルで読んだ"
+    local buf; IFS= read -r -s -d "$RS" -u "${tg__main[0]}" buf; echo -n "$buf"
+}
+tg__create() {
+    local -n tg_a="$3"; declare -A tg_c=([aid]="$2"); local k
+    for k in "${!tg_a[@]}"; do tg_c[$k]="${tg_a[$k]}"; done
+    [ -v 4 ] && tg_c[parent]="$4"
+    [ -v "tg_c[text]" ] && tg_c[text]="$(tg_str_quote "${tg_c[text]}")"
+    tg_json_send "$1" tg_c; tg_msg_recv
+}
+tg_create_linear() { tg__create createLinearLayout "$@"; }
+tg_create_edit() { tg__create createEditText "$@"; }
+tg_create_button() { tg__create createButton "$@"; }
+tg_create_text() { tg__create createTextView "$@"; }
+tg_create_nested_scroll() { tg__create createNestedScrollView "$@"; }
+tg_activity_finish() { declare -A tg_l=([aid]="$1"); tg_json_send finishActivity tg_l; }
+tg_view_text() { declare -A tg_l=([aid]="$1" [id]="$2" [text]="$(tg_str_quote "$3")"); tg_json_send setText tg_l; }
+tg_view_delete_children() { declare -A tg_l=([aid]="$1" [id]="$2"); tg_json_send deleteChildren tg_l; }
+tg_activity_hide_soft_keyboard() { :; }
+tg_view_height() { :; }; tg_view_linear() { :; }; tg_view_margin() { :; }
 s="$1"; shift
 # shellcheck disable=SC1090
 . "$s" "$@"
@@ -217,12 +260,13 @@ FAKE_TEXT="沖縄 民謡" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\ncli
 check "言葉で検索する" "yt-fzf --search 沖縄 民謡"
 check "検索結果をボタンにする" "文字=[ch] 曲 [3:00]"
 check "件数を知らせる" "2 件。聞きたい動画を押してください"
-check "選ぶと小さな窓が開く" "小窓=true tid=t1"
-mado=$(grep -o 'gui 画面 a[0-9]* 小窓=true' "$log" | cut -d' ' -f3)
-check "小窓に題名を出す" "aid=$mado 親=$(grep -o "作る 段 id=[0-9]* aid=$mado" "$log" | cut -d= -f2 | cut -d' ' -f1) 文字=[ch] 曲 [3:00]"
+check "選ぶと小さな窓が開く" "小窓=true tid=100"
+mado=$(grep -o 'gui 画面 [0-9]* 小窓=true' "$log" | cut -d' ' -f3)
+check "小窓に題名を出す" "aid=$mado 親=$(grep -o "作る LinearLayout id=[0-9]* aid=$mado" "$log" | cut -d= -f2 | cut -d' ' -f1) 文字=[ch] 曲 [3:00]"
 check "音声の保存を裏で始める" "setsid nohup $b $root/bin/gamen hozon audio https://www.youtube.com/watch?v=id1 [ch] 曲 [3:00]"
 check "保存を始めたら小窓を閉じる" "gui 閉じる $mado"
 check_not "画面の中では保存を待たない" "yt-fzf --save"
+check_not "Termux:GUI の返事を子のシェルで読まない" "子のシェルで読んだ"
 
 FAKE_TEXT="x" FAKE_EVENTS=$'click 検索\nclick [ch] 曲 [3:00]\nclick 音だけ聞く\nclick 一時停止 / 再開\nclick 止める\nclose' gamen
 check "聞くを押すと裏で再生する" "setsid nohup $b $root/bin/gamen kiku https://www.youtube.com/watch?v=id1"

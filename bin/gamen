@@ -79,6 +79,67 @@ if [ -z "${tgc_activity_tid:-}" ]; then
     exec "$bash_path" "$tgui" "$me" "$@"
 fi
 
+# --- Termux:GUI とのやりとり ---
+# 【重要】Termux:GUI からの返事は、子のシェル（$( ) や | の中）では受け取らない。
+#   返事の読み口（coproc の fd）は子のシェルからは使えず、「read: 63: invalid file descriptor」
+#   になって返事の順番がずれる（2026-12-14、実機で「検索」ボタンが効かなかった原因）。
+#   tgui-bash の関数のうち返事を読むもの（tg_create_… など）は、ここの tsukuru を通して呼ぶ。
+#   tg_activity_new と tg_view_get_text は中で $( ) や | を使うので、代わりに自前の関数を使う。
+RS=$'\x1e'
+kari="${TMPDIR:-/tmp}/gamen.$$"
+
+# 返事を 1 つ受け取って、変数に入れる: uketoru 変数
+uketoru() {
+    if [ "$BASH_SUBSHELL" -ne 0 ]; then
+        echo "gamen: 子のシェルの中で返事を読もうとしました" >&2
+        return 1
+    fi
+    IFS= read -r -s -d "$RS" -u "${tg__main[0]}" "$1"
+}
+
+# 押されたことなどの知らせを 1 つ待って、変数に入れる: matsu 変数
+matsu() {
+    if [ "$BASH_SUBSHELL" -ne 0 ]; then
+        echo "gamen: 子のシェルの中で知らせを待とうとしました" >&2
+        return 1
+    fi
+    IFS= read -r -s -d "$RS" -u "${tg__event[0]}" "$1"
+}
+
+# 部品を作って、その id を変数に入れる: tsukuru 変数 tg_create_… aid 設定 [親]
+# （tgui-bash の関数は id を画面に出すので、いったんファイルに受けてから読む）
+tsukuru() {
+    local tsukuru_namae="$1"
+    shift
+    "$@" > "$kari" || return 1
+    printf -v "$tsukuru_namae" '%s' "$(< "$kari")"
+}
+
+# 新しい画面を開いて、id を変数に入れる: hiraku 設定 aid変数 [tid変数]
+hiraku() {
+    local hiraku_r
+    tg_json_send newActivity "$1"
+    uketoru hiraku_r || return 1
+    hiraku_r=${hiraku_r//[[:space:]]/}
+    if [[ "$hiraku_r" == \[* ]]; then
+        hiraku_r=${hiraku_r#[}
+        hiraku_r=${hiraku_r%]}
+        printf -v "$2" '%s' "${hiraku_r%%,*}"
+        [ -n "${3:-}" ] && printf -v "$3" '%s' "${hiraku_r##*,}"
+    else
+        printf -v "$2" '%s' "$hiraku_r"
+    fi
+}
+
+# 入力欄の文字を変数に入れる: yomu 変数 aid id
+yomu() {
+    local yomu_r
+    declare -A yomu_p=([aid]="$2" [id]="$3")
+    tg_json_send getText yomu_p
+    uketoru yomu_r || return 1
+    printf -v "$1" '%s' "$(jq -r '.' <<< "$yomu_r")"
+}
+
 # 裏で動かす（画面とのつなぎ口を子に持たせない。持たせると画面を閉じても残るため）
 ura() {
     (
@@ -93,57 +154,53 @@ ura() {
 declare -A p=()
 moji() { p=([$tgc_create_text]="$1"); }
 
-# 横に並べる段を作る（高さは中身の分だけ）
-yoko() {
-    local id
-    p=([$tgc_create_vertical]=false)
-    id=$(tg_create_linear "$1" p "$2")
-    tg_view_height "$1" "$id" "$tgc_view_wrap_content"
-    tg_view_linear "$1" "$id" 0
-    echo "$id"
-}
-
 # 高さを中身の分だけにして、広がらないようにする
 chiisaku() {
     tg_view_height "$1" "$2" "$tgc_view_wrap_content"
     tg_view_linear "$1" "$2" 0
 }
 
+# 横に並べる段を作る（高さは中身の分だけ）: yoko 変数 aid 親
+yoko() {
+    local yoko_id
+    p=([$tgc_create_vertical]=false)
+    tsukuru yoko_id tg_create_linear "$2" p "$3"
+    chiisaku "$2" "$yoko_id"
+    printf -v "$1" '%s' "$yoko_id"
+}
+
 declare -A ap=()
-declare -a act=()
-tg_activity_new ap act
-aid=${act[0]}
-tid=${act[1]}
+hiraku ap aid tid || { echo "Termux:GUI の画面を開けませんでした" >&2; exit 1; }
 
 p=()
-ue=$(tg_create_linear "$aid" p)
+tsukuru ue tg_create_linear "$aid" p
 
 # 1 段目: 検索欄と「検索」ボタン
-dan1=$(yoko "$aid" "$ue")
+yoko dan1 "$aid" "$ue"
 p=([$tgc_create_single_line]=true)
-kotoba=$(tg_create_edit "$aid" p "$dan1")
+tsukuru kotoba tg_create_edit "$aid" p "$dan1"
 tg_view_linear "$aid" "$kotoba" 1
 moji "検索"
-kensaku=$(tg_create_button "$aid" p "$dan1")
+tsukuru kensaku tg_create_button "$aid" p "$dan1"
 tg_view_linear "$aid" "$kensaku" 0
 
 # 2 段目: 知らせの文字
 moji "言葉を入れて「検索」を押してください"
-shirase=$(tg_create_text "$aid" p "$ue")
+tsukuru shirase tg_create_text "$aid" p "$ue"
 chiisaku "$aid" "$shirase"
 tg_view_margin "$aid" "$shirase" 8
 
 # 3 段目: 再生の操作
-dan3=$(yoko "$aid" "$ue")
+yoko dan3 "$aid" "$ue"
 moji "一時停止 / 再開"
-yasumi=$(tg_create_button "$aid" p "$dan3")
+tsukuru yasumi tg_create_button "$aid" p "$dan3"
 moji "止める"
-tomeru=$(tg_create_button "$aid" p "$dan3")
+tsukuru tomeru tg_create_button "$aid" p "$dan3"
 
 # 4 段目: 検索結果（多いときは画面を指で動かす）
 p=()
-maki=$(tg_create_nested_scroll "$aid" p "$ue")
-ichiran=$(tg_create_linear "$aid" p "$maki")
+tsukuru maki tg_create_nested_scroll "$aid" p "$ue"
+tsukuru ichiran tg_create_linear "$aid" p "$maki"
 
 # 検索結果のボタンの id と、その動画の情報
 declare -A b_id=() b_title=() b_status=()
@@ -154,26 +211,24 @@ declare -A m=()
 sentaku_id="" sentaku_title="" sentaku_status=""
 
 mado_wo_dasu() {
-    local dan
+    local dan b
     declare -A dp=([$tgc_activity_dialog]=true [$tgc_activity_tid]="$tid")
-    declare -a d=()
-    tg_activity_new dp d
-    mado=${d[0]}
+    hiraku dp mado || return
     p=()
-    dan=$(tg_create_linear "$mado" p)
+    tsukuru dan tg_create_linear "$mado" p
     moji "$sentaku_title"
-    tg_create_text "$mado" p "$dan" > /dev/null
+    tsukuru b tg_create_text "$mado" p "$dan"
     m=()
-    moji "音だけ聞く";      m[kiku]=$(tg_create_button "$mado" p "$dan")
+    moji "音だけ聞く";      tsukuru "m[kiku]" tg_create_button "$mado" p "$dan"
     if [ "$sentaku_status" = "is_live" ] || [ "$sentaku_status" = "is_upcoming" ]; then
         moji "ライブ配信中・配信前の動画は保存できません"
-        tg_create_text "$mado" p "$dan" > /dev/null
+        tsukuru b tg_create_text "$mado" p "$dan"
     else
-        moji "音声を保存（M4A）"; m[onsei]=$(tg_create_button "$mado" p "$dan")
-        moji "動画を保存（1080p）"; m[douga]=$(tg_create_button "$mado" p "$dan")
+        moji "音声を保存（M4A）";   tsukuru "m[onsei]" tg_create_button "$mado" p "$dan"
+        moji "動画を保存（1080p）"; tsukuru "m[douga]" tg_create_button "$mado" p "$dan"
     fi
-    moji "YouTube で見る";  m[miru]=$(tg_create_button "$mado" p "$dan")
-    moji "閉じる";          m[tojiru]=$(tg_create_button "$mado" p "$dan")
+    moji "YouTube で見る";  tsukuru "m[miru]" tg_create_button "$mado" p "$dan"
+    moji "閉じる";          tsukuru "m[tojiru]" tg_create_button "$mado" p "$dan"
 }
 
 mado_wo_tojiru() {
@@ -182,8 +237,8 @@ mado_wo_tojiru() {
 }
 
 kensaku_suru() {
-    local q line disp id status n=0
-    q=$(tg_view_get_text "$aid" "$kotoba")
+    local q disp id status n=0 b
+    yomu q "$aid" "$kotoba" || return
     if [ -z "${q//[[:space:]]/}" ]; then
         tg_view_text "$aid" "$shirase" "検索する言葉を入れてください"
         return
@@ -192,15 +247,18 @@ kensaku_suru() {
     tg_view_text "$aid" "$shirase" "検索中…（少し待ってください）"
     tg_view_delete_children "$aid" "$ichiran"
     b_id=() b_title=() b_status=()
+    # 検索結果はいったんファイルに受ける（ボタンを作るのは、元のシェルでするため）
+    "$bash_path" "$ytfzf" --search "$q" > "$kari.kekka" 2> /dev/null
     while IFS=$'\t' read -r disp id status; do
         [ -z "$id" ] && continue
         moji "$disp"
-        b=$(tg_create_button "$aid" p "$ichiran")
+        tsukuru b tg_create_button "$aid" p "$ichiran"
         b_id[$b]=$id
         b_title[$b]=$disp
         b_status[$b]=$status
         n=$((n + 1))
-    done < <("$bash_path" "$ytfzf" --search "$q" 2> /dev/null)
+    done < "$kari.kekka"
+    rm -f "$kari.kekka"
     if [ "$n" -eq 0 ]; then
         tg_view_text "$aid" "$shirase" "見つかりませんでした（ネットや yt-dlp を確かめてください）"
     else
@@ -211,7 +269,7 @@ kensaku_suru() {
 mado_no_botan() {
     local url="https://www.youtube.com/watch?v=$sentaku_id"
     case "$1" in
-        "${m[kiku]:-}")
+        "${m[kiku]:-x}")
             ura kiku "$url"
             tg_view_text "$aid" "$shirase" "再生: $sentaku_title" ;;
         "${m[onsei]:-x}")
@@ -229,11 +287,11 @@ mado_no_botan() {
 }
 
 # --- 押されたものに合わせて動く ---
-while ev=$(tg_msg_recv_event_blocking); do
+while matsu ev; do
     IFS=$'\t' read -r shurui eaid eid < <(jq -r '[.type, (.value.aid // "" | tostring), (.value.id // "" | tostring)] | @tsv' <<< "$ev" 2> /dev/null)
     case "$shurui" in
         "$tgc_ev_destroy")
-            if [ "$eaid" = "$aid" ]; then exit 0; fi
+            if [ "$eaid" = "$aid" ]; then break; fi
             [ "$eaid" = "$mado" ] && mado="" ;;
         "$tgc_ev_click")
             if [ -n "$mado" ] && [ "$eaid" = "$mado" ]; then
@@ -245,7 +303,7 @@ while ev=$(tg_msg_recv_event_blocking); do
             elif [ "$eid" = "$tomeru" ]; then
                 "$bash_path" "$here/rimokon" tomeru
                 tg_view_text "$aid" "$shirase" "止めました"
-            elif [ -n "${b_id[$eid]:-}" ]; then
+            elif [ -n "$eid" ] && [ -n "${b_id[$eid]:-}" ]; then
                 sentaku_id=${b_id[$eid]}
                 sentaku_title=${b_title[$eid]}
                 sentaku_status=${b_status[$eid]}
@@ -254,4 +312,5 @@ while ev=$(tg_msg_recv_event_blocking); do
             fi ;;
     esac
 done
+rm -f "$kari"
 exit 0
