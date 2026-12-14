@@ -97,11 +97,12 @@ check_not "miru では止めない" "pkill"
 if [ "$(echo "$out" | tail -n +2 | tr '\n' ' ')" = "9 13 25 9 " ]; then pass "miru で強さの数字が出る"; else fail "miru の数字が違う: $out"; fi
 
 echo "rimokon"
+b=$(command -v bash)   # 画面の外から呼ぶときは、この bash を名指しする
 run bin/rimokon
 check "通知を出す" "termux-notification --id termux-asobi-rimokon"
-check "一時停止のボタン" "--button1-action $root/bin/rimokon yasumi"
-check "止めるボタン" "--button2-action $root/bin/rimokon tomeru"
-check "消すボタン" "--button3-action $root/bin/rimokon kesu"
+check "一時停止のボタン" "--button1-action $b $root/bin/rimokon yasumi"
+check "止めるボタン" "--button2-action $b $root/bin/rimokon tomeru"
+check "消すボタン" "--button3-action $b $root/bin/rimokon kesu"
 FAKE_PAUSE=true run bin/rimokon yasumi
 check "mpv に一時停止の切りかえを送る" 'socat {"command":["cycle","pause"]}'
 check "一時停止したら知らせる" "termux-toast 一時停止しました"
@@ -120,13 +121,13 @@ check "消すボタンで通知を消す" "termux-notification-remove termux-aso
 echo "mihari"
 FAKE_RUNNING= run bin/mihari furu 25
 check "スリープさせない" "termux-wake-lock"
-check "furu を裏で始める" "setsid nohup $root/bin/furu 25"
+check "furu を bash 名指しで裏で始める" "setsid nohup $b $root/bin/furu 25"
 check "始めたら知らせる" "termux-toast 振ったら止める見張りを始めました"
 FAKE_RUNNING=furu run bin/mihari furu
 check_not "動いていれば 2 つ目は始めない" "setsid"
 check "もう動いていると知らせる" "もう動いています"
 FAKE_RUNNING= run bin/mihari denchi
-check "denchi を裏で始める" "setsid nohup $root/bin/denchi"
+check "denchi を bash 名指しで裏で始める" "setsid nohup $b $root/bin/denchi"
 run bin/mihari yame
 check "furu をやめる" "pkill -f $root/bin/furu"
 check "denchi をやめる" "pkill -f $root/bin/denchi"
@@ -150,6 +151,9 @@ if grep -qx "exec yt-fzf" "$h/.shortcuts/yt-fzf" && grep -qF "$root/bin/rimokon"
     pass "yt-fzf ボタンはリモコンを出してから始める"; else fail "yt-fzf ボタンの中身"; fi
 if grep -qF "\"$root/bin/mihari\" yame" "$h/.shortcuts/tasks/見張りをやめる"; then
     pass "やめるボタンの中身"; else fail "やめるボタンの中身"; fi
+# ボタンからは termux-exec の手助けが無く、#!/usr/bin/env bash が使えない。bin/ の道具は必ず bash を名指しして呼ぶ
+nashi=$(grep -rh "$root/bin/" "$h/.shortcuts" | grep -vF "\"/p/bin/bash\" \"$root/bin/")
+if [ -z "$nashi" ]; then pass "ボタンは bin/ の道具を bash 名指しで呼ぶ"; else fail "bash を名指ししていない行: $nashi"; fi
 printf 'input-ipc-server=/tmp/my-sock\n' > "$h/.config/mpv/mpv.conf"
 HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
 if [ "$(cat "$h/.config/mpv/mpv.conf")" = "input-ipc-server=/tmp/my-sock" ]; then

@@ -39,7 +39,8 @@ case "${1:-}" in
             exit 0
         fi
         termux-wake-lock
-        setsid nohup "$here/$d" "$@" >/dev/null 2>&1 < /dev/null &
+        # ボタンから動くときは 1 行目（#!/usr/bin/env bash）が使えないので、bash を名指しする
+        setsid nohup "$BASH" "$here/$d" "$@" >/dev/null 2>&1 < /dev/null &
         termux-toast "$(namae "$d")を始めました"
         ;;
     yame)

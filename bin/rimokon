@@ -14,6 +14,9 @@
 sock=${RIMOKON_SOCKET:-${XDG_CONFIG_HOME:-$HOME/.config}/mpv/socket}
 me=$(realpath "$0")
 id=termux-asobi-rimokon
+# 通知のボタンは Termux の画面の外で動くので、1 行目（#!/usr/bin/env bash）が使えない。
+# いま動いている bash の場所（$BASH）を名指しして呼ぶ。
+yobu="$BASH $me"
 
 # mpv に命令（JSON の行）を送り、返事を出す。mpv が動いていなければ何も出ない
 mpv_ni() {
@@ -26,9 +29,9 @@ case "${1:-}" in
             --title "yt-fzf リモコン" \
             --content "音だけ再生を、ここから操作できます" \
             --alert-once \
-            --button1 "⏯ 一時停止/再開" --button1-action "$me yasumi" \
-            --button2 "⏹ 止める" --button2-action "$me tomeru" \
-            --button3 "✕ 消す" --button3-action "$me kesu"
+            --button1 "⏯ 一時停止/再開" --button1-action "$yobu yasumi" \
+            --button2 "⏹ 止める" --button2-action "$yobu tomeru" \
+            --button3 "✕ 消す" --button3-action "$yobu kesu"
         ;;
     yasumi)
         ima=$(mpv_ni '{"command":["cycle","pause"]}' \

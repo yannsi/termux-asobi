@@ -26,6 +26,8 @@ else
 fi
 
 # 2. ホーム画面のボタン
+# ボタンから動くときは Termux の手助け（termux-exec）が無く、bin/ の道具の 1 行目
+# （#!/usr/bin/env bash）が使えない。そのため bash の場所を名指しして呼ぶ。
 botan() {   # botan <置き場所> <ボタンの名前> <中身>
     printf '#!%s\n# termux-asobi のボタン（bash install.sh で作り直されます）\n%s\n' \
         "$bash_path" "$3" > "$1/$2"
@@ -35,11 +37,11 @@ botan() {   # botan <置き場所> <ボタンの名前> <中身>
 mkdir -p "$HOME/.shortcuts/tasks"
 chmod 700 "$HOME/.shortcuts" "$HOME/.shortcuts/tasks"
 
-botan "$HOME/.shortcuts" "yt-fzf" "\"$bin/rimokon\"
+botan "$HOME/.shortcuts" "yt-fzf" "\"$bash_path\" \"$bin/rimokon\"
 exec yt-fzf"
-botan "$HOME/.shortcuts/tasks" "振ったら止める" "\"$bin/mihari\" furu"
-botan "$HOME/.shortcuts/tasks" "電池見張り" "\"$bin/mihari\" denchi"
-botan "$HOME/.shortcuts/tasks" "見張りをやめる" "\"$bin/mihari\" yame"
-botan "$HOME/.shortcuts/tasks" "リモコンを出す" "\"$bin/rimokon\""
+botan "$HOME/.shortcuts/tasks" "振ったら止める" "\"$bash_path\" \"$bin/mihari\" furu"
+botan "$HOME/.shortcuts/tasks" "電池見張り" "\"$bash_path\" \"$bin/mihari\" denchi"
+botan "$HOME/.shortcuts/tasks" "見張りをやめる" "\"$bash_path\" \"$bin/mihari\" yame"
+botan "$HOME/.shortcuts/tasks" "リモコンを出す" "\"$bash_path\" \"$bin/rimokon\""
 
 echo "ホーム画面のボタン: 5 つ作りました"

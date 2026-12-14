@@ -11,6 +11,7 @@ Android の Termux で、Termux:API を使ってスマホの機能を bash か�
 - 文字やスペースは半角で打つよう案内する（全角スペースで command not found になったことがある）
 
 - ボタンと mpv の設定は `lib/settei.sh`（install.sh から呼ぶ、何回やってもよい）。ボタンや通知から動くときは `.bashrc` が読まれず `bin/` が PATH に無いので、絶対パス（realpath）で呼ぶ
+- ボタン・通知のボタン・裏で動かすときは、termux-exec（`/usr/bin/env` などの道を通す手助け）が効かず、`#!/usr/bin/env bash` の道具は何も言わずに動かない（2026-12-14 にウィジェットの yt-fzf ボタンでリモコンが出なかった原因）。`bin/` の道具は必ず bash を名指しして呼ぶ（ボタンは `$PREFIX/bin/bash`、道具の中からは `$BASH`）
 
 ## 仕組み
 
