@@ -16,7 +16,8 @@ check() { if grep -qF -- "$2" "$log"; then pass "$1"; else fail "$1（「$2」�
 check_not() { if grep -qF -- "$2" "$log"; then fail "$1（「$2」がある）"; else pass "$1"; fi; }
 
 # 偽物の部品: 呼ばれたことを log に書く
-for c in termux-vibrate termux-tts-speak termux-toast; do
+for c in termux-vibrate termux-tts-speak termux-toast termux-notification termux-notification-remove \
+         termux-wake-lock termux-wake-unlock setsid; do
     printf '#!/usr/bin/env bash\necho "%s $*" >> "%s"\n' "$c" "$log" > "$fake/$c"
 done
 # 偽物の sleep: 1 回目で親（道具）を終わらせる
@@ -41,6 +42,21 @@ cat > "$fake/pkill" << EOF
 #!/usr/bin/env bash
 echo "pkill \$*" >> "$log"
 [ "\$FAKE_MPV" = "1" ]
+EOF
+# 偽物の mpv の受け口: FAKE_PAUSE（true / false）があれば、mpv が返事をしたことにする
+cat > "$fake/socat" << EOF
+#!/usr/bin/env bash
+while IFS= read -r l; do echo "socat \$l" >> "$log"; done
+[ -n "\$FAKE_PAUSE" ] || exit 1
+echo '{"data":null,"request_id":0,"error":"success"}'
+echo '{"event":"pause"}'
+echo "{\"data\":\$FAKE_PAUSE,\"request_id\":2,\"error\":\"success\"}"
+EOF
+# 偽物の pgrep: FAKE_RUNNING に書いた道具が動いていることにする
+cat > "$fake/pgrep" << EOF
+#!/usr/bin/env bash
+for d in \$FAKE_RUNNING; do [[ "\$2" == */"\$d" ]] && exit 0; done
+exit 1
 EOF
 chmod +x "$fake"/*
 export PATH="$fake:$PATH"
@@ -80,8 +96,88 @@ check_not "mpv が無ければ震えない" "termux-vibrate"
 check_not "miru では止めない" "pkill"
 if [ "$(echo "$out" | tail -n +2 | tr '\n' ' ')" = "9 13 25 9 " ]; then pass "miru で強さの数字が出る"; else fail "miru の数字が違う: $out"; fi
 
+echo "rimokon"
+run bin/rimokon
+check "通知を出す" "termux-notification --id termux-asobi-rimokon"
+check "一時停止のボタン" "--button1-action $root/bin/rimokon yasumi"
+check "止めるボタン" "--button2-action $root/bin/rimokon tomeru"
+check "消すボタン" "--button3-action $root/bin/rimokon kesu"
+FAKE_PAUSE=true run bin/rimokon yasumi
+check "mpv に一時停止の切りかえを送る" 'socat {"command":["cycle","pause"]}'
+check "一時停止したら知らせる" "termux-toast 一時停止しました"
+FAKE_PAUSE=false run bin/rimokon yasumi
+check "再開したら知らせる" "termux-toast 再開しました"
+FAKE_PAUSE= run bin/rimokon yasumi
+check "mpv が無ければそう知らせる" "termux-toast いまは再生していません"
+FAKE_MPV=1 run bin/rimokon tomeru
+check "止めるボタンで mpv を止める" "pkill mpv"
+check "止めたら知らせる" "termux-toast 再生を止めました"
+FAKE_MPV=0 run bin/rimokon tomeru
+check "止めるものが無ければそう知らせる" "termux-toast いまは再生していません"
+run bin/rimokon kesu
+check "消すボタンで通知を消す" "termux-notification-remove termux-asobi-rimokon"
+
+echo "mihari"
+FAKE_RUNNING= run bin/mihari furu 25
+check "スリープさせない" "termux-wake-lock"
+check "furu を裏で始める" "setsid nohup $root/bin/furu 25"
+check "始めたら知らせる" "termux-toast 振ったら止める見張りを始めました"
+FAKE_RUNNING=furu run bin/mihari furu
+check_not "動いていれば 2 つ目は始めない" "setsid"
+check "もう動いていると知らせる" "もう動いています"
+FAKE_RUNNING= run bin/mihari denchi
+check "denchi を裏で始める" "setsid nohup $root/bin/denchi"
+run bin/mihari yame
+check "furu をやめる" "pkill -f $root/bin/furu"
+check "denchi をやめる" "pkill -f $root/bin/denchi"
+check "センサーを止める" "sensor-cleanup"
+check "スリープの禁止をとく" "termux-wake-unlock"
+out=$(FAKE_RUNNING=denchi bash bin/mihari 2>/dev/null)
+if [[ "$out" == *"振ったら止める見張り: 止まっています"* && "$out" == *"電池の見張り: 動いています"* ]]; then
+    pass "動いている見張りを表示する"; else fail "表示が違う: $out"; fi
+
+echo "settei（install.sh の設定づくり）"
+h=$(mktemp -d)
+HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
+HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
+if [ "$(grep -c '^input-ipc-server=~~/socket$' "$h/.config/mpv/mpv.conf")" = 1 ]; then
+    pass "mpv の設定を 1 回だけ足す"; else fail "mpv の設定: $(cat "$h/.config/mpv/mpv.conf")"; fi
+for b in yt-fzf tasks/振ったら止める tasks/電池見張り tasks/見張りをやめる tasks/リモコンを出す; do
+    if [ -x "$h/.shortcuts/$b" ] && [ "$(head -1 "$h/.shortcuts/$b")" = "#!/p/bin/bash" ]; then
+        pass "ボタン $b"; else fail "ボタン $b が無いか、1 行目が違う"; fi
+done
+if grep -qx "exec yt-fzf" "$h/.shortcuts/yt-fzf" && grep -qF "$root/bin/rimokon" "$h/.shortcuts/yt-fzf"; then
+    pass "yt-fzf ボタンはリモコンを出してから始める"; else fail "yt-fzf ボタンの中身"; fi
+if grep -qF "\"$root/bin/mihari\" yame" "$h/.shortcuts/tasks/見張りをやめる"; then
+    pass "やめるボタンの中身"; else fail "やめるボタンの中身"; fi
+printf 'input-ipc-server=/tmp/my-sock\n' > "$h/.config/mpv/mpv.conf"
+HOME=$h PREFIX=/p XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
+if [ "$(cat "$h/.config/mpv/mpv.conf")" = "input-ipc-server=/tmp/my-sock" ]; then
+    pass "自分で書いた mpv の設定は変えない"; else fail "mpv の設定を書きかえてしまった"; fi
+rm -rf "$h"
+
+echo "rimokon と本物の mpv（mpv と socat があるときだけ）"
+if PATH=${PATH#"$fake:"} command -v mpv > /dev/null && PATH=${PATH#"$fake:"} command -v socat > /dev/null; then
+    h=$(mktemp -d); t=$(mktemp -d)
+    printf '#!/usr/bin/env bash\necho "termux-toast $*" >> "%s"\n' "$log" > "$t/termux-toast"
+    chmod +x "$t/termux-toast"
+    honmono="$t:${PATH#"$fake:"}"
+    HOME=$h XDG_CONFIG_HOME= bash lib/settei.sh > /dev/null
+    HOME=$h XDG_CONFIG_HOME= PATH=$honmono mpv --ao=null --vid=no --really-quiet 'av://lavfi:sine=d=60' &
+    mpid=$!
+    for _ in $(seq 50); do [ -S "$h/.config/mpv/socket" ] && break; PATH=$honmono sleep 0.1; done
+    jissai() { : > "$log"; HOME=$h XDG_CONFIG_HOME= PATH=$honmono bash bin/rimokon "$@"; }
+    jissai yasumi; check "本物の mpv が一時停止する" "termux-toast 一時停止しました"
+    jissai yasumi; check "本物の mpv が再開する" "termux-toast 再開しました"
+    kill "$mpid" 2> /dev/null; wait "$mpid" 2> /dev/null
+    jissai yasumi; check "mpv が終わったあとは、再生していないと知らせる" "termux-toast いまは再生していません"
+    rm -rf "$h" "$t"
+else
+    echo "  （mpv か socat が無いので、とばします）"
+fi
+
 echo "共通"
-for f in bin/* install.sh; do
+for f in bin/* install.sh lib/*.sh; do
     if bash -n "$f"; then pass "$f の書き方"; else fail "$f の書き方"; fi
 done
 for f in bin/*; do

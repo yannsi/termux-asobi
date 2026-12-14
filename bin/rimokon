@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# rimokon — yt-fzf の音だけ再生（mpv）を、通知のボタンで操作する
+#
+# 使い方:
+#   rimokon          通知にリモコンを出す（ボタン: 一時停止/再開・止める・消す）
+#   rimokon yasumi   一時停止と再開を切りかえる
+#   rimokon tomeru   再生を止める
+#   rimokon kesu     通知を消す
+#
+# 通知のボタンは、Termux の画面を開かずに動く。
+# mpv には install.sh が「外から命令を受け付ける口（ソケット）」を設定している。
+# ソケットは、プログラム同士がやりとりするための出入り口のこと。
+
+sock=${RIMOKON_SOCKET:-${XDG_CONFIG_HOME:-$HOME/.config}/mpv/socket}
+me=$(realpath "$0")
+id=termux-asobi-rimokon
+
+# mpv に命令（JSON の行）を送り、返事を出す。mpv が動いていなければ何も出ない
+mpv_ni() {
+    printf '%s\n' "$@" | socat -t1 - "UNIX-CONNECT:$sock" 2>/dev/null
+}
+
+case "${1:-}" in
+    "")
+        termux-notification --id "$id" \
+            --title "yt-fzf リモコン" \
+            --content "音だけ再生を、ここから操作できます" \
+            --alert-once \
+            --button1 "⏯ 一時停止/再開" --button1-action "$me yasumi" \
+            --button2 "⏹ 止める" --button2-action "$me tomeru" \
+            --button3 "✕ 消す" --button3-action "$me kesu"
+        ;;
+    yasumi)
+        ima=$(mpv_ni '{"command":["cycle","pause"]}' \
+                     '{"command":["get_property","pause"],"request_id":2}' \
+              | jq -r 'select(.request_id == 2) | .data' 2>/dev/null)
+        case "$ima" in
+            true)  termux-toast "一時停止しました" ;;
+            false) termux-toast "再開しました" ;;
+            *)     termux-toast "いまは再生していません" ;;
+        esac
+        ;;
+    tomeru)
+        if pkill mpv; then
+            termux-toast "再生を止めました"
+        else
+            termux-toast "いまは再生していません"
+        fi
+        ;;
+    kesu)
+        termux-notification-remove "$id"
+        ;;
+    *)
+        echo "使い方: rimokon（通知を出す） / rimokon yasumi / rimokon tomeru / rimokon kesu" >&2
+        exit 1
+        ;;
+esac

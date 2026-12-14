@@ -10,6 +10,15 @@ Android の Termux で、Termux:API を使ってスマホの機能を bash か�
 - スマホで打つコマンドは 1 行ずつ、短く書く（長いスクリプトの貼り付けをさせない）
 - 文字やスペースは半角で打つよう案内する（全角スペースで command not found になったことがある）
 
+- ボタンと mpv の設定は `lib/settei.sh`（install.sh から呼ぶ、何回やってもよい）。ボタンや通知から動くときは `.bashrc` が読まれず `bin/` が PATH に無いので、絶対パス（realpath）で呼ぶ
+
+## 仕組み
+
+- `rimokon`: mpv.conf の `input-ipc-server=~~/socket`（~/.config/mpv/socket）に socat で JSON の命令を送る。止めるのは furu と同じ `pkill mpv`
+- `mihari`: `setsid nohup` で裏で動かし、`pgrep -f "$here/<道具>"` で動いているかを見る。始めるとき `termux-wake-lock`、やめるとき `termux-wake-unlock`
+- Termux:Widget: `~/.shortcuts/` は画面が開く、`~/.shortcuts/tasks/` は裏で動く。1 行目は `$PREFIX/bin/bash` の絶対パス
+- tests/unit.sh は mpv と socat があれば本物の mpv でも rimokon を試す（GitHub の自動チェックでは入れている）
+
 ## 端末（2026-12 時点）
 
 - Samsung の Android。Termux と Termux:API は F-Droid から

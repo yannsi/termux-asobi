@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# mihari — 見張りの道具（furu・denchi）を、裏で動かしたり止めたりする
+#
+# 使い方:
+#   mihari             いま動いている見張りを表示する
+#   mihari furu        「振ったら止める」を裏で始める（furu 25 のように基準も付けられる）
+#   mihari denchi      電池の見張りを裏で始める（mihari denchi 30 なども可）
+#   mihari yame        裏で動いている見張りを全部やめる
+#
+# 裏で動かすので、2 つ目の画面を開かなくてよい。ホーム画面のボタンからも使う。
+# 画面を消しても止まらないように、termux-wake-lock（スリープさせない設定）を一緒に使う。
+
+here=$(dirname "$(realpath "$0")")
+dougu=(furu denchi)
+
+namae() {
+    case "$1" in
+        furu)   echo "振ったら止める見張り" ;;
+        denchi) echo "電池の見張り" ;;
+    esac
+}
+
+ugoiteru() { pgrep -f "$here/$1" >/dev/null; }
+
+case "${1:-}" in
+    "")
+        for d in "${dougu[@]}"; do
+            if ugoiteru "$d"; then
+                echo "$(namae "$d"): 動いています"
+            else
+                echo "$(namae "$d"): 止まっています"
+            fi
+        done
+        ;;
+    furu|denchi)
+        d=$1; shift
+        if ugoiteru "$d"; then
+            termux-toast "$(namae "$d")は、もう動いています"
+            exit 0
+        fi
+        termux-wake-lock
+        setsid nohup "$here/$d" "$@" >/dev/null 2>&1 < /dev/null &
+        termux-toast "$(namae "$d")を始めました"
+        ;;
+    yame)
+        for d in "${dougu[@]}"; do
+            pkill -f "$here/$d"
+        done
+        termux-sensor -c >/dev/null 2>&1
+        termux-wake-unlock
+        termux-toast "見張りをやめました"
+        ;;
+    *)
+        echo "使い方: mihari / mihari furu / mihari denchi / mihari yame" >&2
+        exit 1
+        ;;
+esac

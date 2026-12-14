@@ -13,7 +13,7 @@ if [ -z "${TERMUX_VERSION:-}" ] && [ ! -d /data/data/com.termux ]; then
 fi
 
 echo "必要な部品を入れます..."
-pkg install -y termux-api jq procps
+pkg install -y termux-api jq procps socat
 
 chmod +x "$here"/bin/*
 
@@ -22,8 +22,11 @@ if ! grep -qF "$here/bin" ~/.bashrc 2>/dev/null; then
     echo "$line  # termux-asobi" >> ~/.bashrc
 fi
 
+bash "$here/lib/settei.sh"
+
 echo
 echo "できました。Termux をいったん閉じて開き直すと、次の名前で使えます。"
 ls "$here/bin"
 echo
 echo "※ スマホに「Termux:API」アプリ（F-Droid）も入っている必要があります。"
+echo "※ ホーム画面のボタンを使うときは「Termux:Widget」アプリ（F-Droid）も入れます。"

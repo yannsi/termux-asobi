@@ -9,7 +9,7 @@ Termux で 1 行ずつ打ちます。
 
 ```
 cd ~
-git clone https://github.com/yannsi/termux-asobi
+git clone -b main https://github.com/yannsi/termux-asobi
 cd termux-asobi
 bash install.sh
 ```
@@ -23,6 +23,8 @@ cd ~/termux-asobi
 git pull
 ```
 
+道具が増えただけなら、これで使えます。ボタンや mpv の設定が変わったときは、続けて `bash install.sh` も打ちます。
+
 ## 道具
 
 | 名前 | すること |
@@ -30,8 +32,27 @@ git pull
 | `denchi` | 電池が 20% 以下になったら、震えて声で知らせる（`denchi 100` で試せる） |
 | `furu` | スマホを強く振ったら、yt-fzf の再生（mpv）を止める |
 | `furu miru` | 揺れの強さの数字を流して見る（`furu` の基準を決めるとき用） |
+| `rimokon` | 通知に yt-fzf のリモコンを出す（一時停止/再開・止める・消す） |
+| `mihari furu` / `mihari denchi` | 見張りを裏で始める（2 つ目の画面がいらない） |
+| `mihari yame` | 裏の見張りを全部やめる。`mihari` だけなら、動いているかを表示 |
 
-どれも Ctrl+C で終わります。
+`denchi` と `furu` は Ctrl+C で終わります。
+
+## ホーム画面のボタン（Termux:Widget）
+
+F-Droid から **Termux:Widget** を入れ、`bash install.sh` を打つと、ボタンが 5 つできます。
+ホーム画面を長押し →「ウィジェット」→「Termux:Widget」を置くと、一覧から押せます。
+
+| ボタン | すること | Termux の画面 |
+|---|---|---|
+| `yt-fzf` | 通知にリモコンを出して、yt-fzf を始める | 自動で開く |
+| `振ったら止める` | `mihari furu` | 開かない |
+| `電池見張り` | `mihari denchi` | 開かない |
+| `見張りをやめる` | `mihari yame` | 開かない |
+| `リモコンを出す` | `rimokon` | 開かない |
+
+通知のリモコンのボタンも、Termux の画面を開かずに動きます。
+リモコンのために、install.sh が mpv の設定（`~/.config/mpv/mpv.conf`）に 1 行足します。
 
 ### furu の使い方
 
