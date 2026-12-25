@@ -40,6 +40,10 @@ git pull
 
 `denchi` と `furu` は Ctrl+C で終わります。
 
+`mihari denchi` は、Android の定期実行に頼んで約 15 分に 1 回だけ調べます。スマホをスリープさせたままにできるので、
+見張りのために電池が減るのをおさえられます。使っていないスマホでは、Android が間隔をもっとあけることがあります。
+スマホを再起動したら、もう一度始めてください。
+
 ## ホーム画面のボタン（Termux:Widget）
 
 F-Droid から **Termux:Widget** を入れ、`bash install.sh` を打つと、ボタンが 6 つできます。

@@ -8,10 +8,14 @@
 #   mihari yame        裏で動いている見張りを全部やめる
 #
 # 裏で動かすので、2 つ目の画面を開かなくてよい。ホーム画面のボタンからも使う。
-# 画面を消しても止まらないように、termux-wake-lock（スリープさせない設定）を一緒に使う。
+# furu は、画面を消しても止まらないように、termux-wake-lock（スリープさせない設定）を一緒に使う。
+# denchi は、スリープさせないと見張り自体が電池を使ってしまうので、Android の定期実行
+# （termux-job-scheduler）に頼み、約 15 分に 1 回だけ起きて調べる。
 
 here=$(dirname "$(realpath "$0")")
 dougu=(furu denchi)
+job_id=20261                             # 定期実行の番号（ほかの定期実行とぶつからない数にする）
+job="$HOME/.termux-asobi/denchi-job"     # 定期実行から呼ばれるファイル（始めるたびに作り直す）
 
 namae() {
     case "$1" in
@@ -20,7 +24,26 @@ namae() {
     esac
 }
 
-ugoiteru() { pgrep -f "$here/$1" >/dev/null; }
+ugoiteru() {
+    pgrep -f "$here/$1" >/dev/null && return 0
+    [ "$1" = "denchi" ] || return 1
+    [[ "$(termux-job-scheduler --pending 2>/dev/null)" == *"$job"* ]]
+}
+
+# 電池の見張りを、Android の定期実行に頼む。頼めたら 0 を返す
+# --battery-not-low false と --network none は必ず付ける。付けないと「電池が少ないときは動かない」
+# 「ネットにつながっていないと動かない」になり、いちばん知らせてほしいときに知らせない
+denchi_yoyaku() {
+    local kekka
+    mkdir -p "${job%/*}" || return 1
+    # 定期実行でも 1 行目の #!/usr/bin/env bash が使えないことがあるので、bash を名指しする
+    printf '#!%s\n# termux-asobi の電池の見張り（mihari denchi で作り直されます）\nexec "%s" "%s" ikkai %s\n' \
+        "$BASH" "$BASH" "$here/denchi" "$1" > "$job" || return 1
+    chmod 700 "$job"
+    kekka=$(termux-job-scheduler --script "$job" --job-id "$job_id" --period-ms 900000 \
+        --battery-not-low false --network none 2>/dev/null) || return 1
+    [[ "$kekka" == *"response 1"* ]]
+}
 
 case "${1:-}" in
     "")
@@ -38,7 +61,20 @@ case "${1:-}" in
             termux-toast "$(namae "$d")は、もう動いています"
             exit 0
         fi
-        termux-wake-lock
+        if [ "$d" = "denchi" ]; then
+            if ! [[ "${1:-20}" =~ ^[0-9]+$ ]]; then
+                echo "数字で指定してください（例: mihari denchi 30）" >&2
+                exit 1
+            fi
+            if denchi_yoyaku "${1:-20}"; then
+                termux-toast "$(namae "$d")を始めました（約15分ごとに調べます）"
+                "$BASH" "$here/denchi" ikkai "${1:-20}"   # 最初の 1 回は、いま調べる
+                exit 0
+            fi
+            # 定期実行に頼めなかったときは、今までどおり裏で動かす（スリープ中は調べる間があく）
+        else
+            termux-wake-lock
+        fi
         # ボタンから動くときは 1 行目（#!/usr/bin/env bash）が使えないので、bash を名指しする
         setsid nohup "$BASH" "$here/$d" "$@" >/dev/null 2>&1 < /dev/null &
         termux-toast "$(namae "$d")を始めました"
@@ -47,6 +83,8 @@ case "${1:-}" in
         for d in "${dougu[@]}"; do
             pkill -f "$here/$d"
         done
+        termux-job-scheduler --cancel --job-id "$job_id" >/dev/null 2>&1
+        rm -f "$job"
         termux-sensor -c >/dev/null 2>&1
         termux-wake-unlock
         termux-toast "見張りをやめました"

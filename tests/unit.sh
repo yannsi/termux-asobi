@@ -20,6 +20,16 @@ for c in termux-vibrate termux-tts-speak termux-toast termux-notification termux
          termux-wake-lock termux-wake-unlock setsid; do
     printf '#!/usr/bin/env bash\necho "%s $*" >> "%s"\n' "$c" "$log" > "$fake/$c"
 done
+# 偽物の定期実行: 頼まれた中身を log に書き、本物と同じ形の返事をする。FAKE_JOB=ng なら頼めない
+cat > "$fake/termux-job-scheduler" << EOF
+#!/usr/bin/env bash
+echo "job \$*" >> "$log"
+case "\$1" in
+    --pending) echo "\${FAKE_PENDING:-No jobs found}" ;;
+    --script)  [ "\$FAKE_JOB" = "ng" ] && exit 1
+               echo "Scheduling Job 20261: \$2    (periodic: 900000ms) - response 1" ;;
+esac
+EOF
 # 偽物の sleep: 1 回目で親（道具）を終わらせる
 printf '#!/usr/bin/env bash\nkill -TERM $PPID\n' > "$fake/sleep"
 # 偽物の電池: FAKE_P と FAKE_S で中身を決める
@@ -73,6 +83,10 @@ FAKE_P=15 FAKE_S=CHARGING run bin/denchi
 check_not "充電中は知らせない" "termux-tts-speak"
 FAKE_P=50 FAKE_S=DISCHARGING run bin/denchi 50
 check "基準を 50 にすると 50% で知らせる" "termux-tts-speak 電池が残り50パーセントです"
+FAKE_P=15 FAKE_S=DISCHARGING run bin/denchi ikkai 20
+check "ikkai: 1 回だけ調べて知らせる" "termux-tts-speak 電池が残り15パーセントです"
+FAKE_P=null FAKE_S=x run bin/denchi ikkai 20
+check_not "ikkai: 電池の様子が読めなければ何もしない" "termux-tts-speak"
 run bin/denchi abc
 check_not "数字でない基準ははじく" "termux-tts-speak"
 
@@ -126,11 +140,31 @@ check "始めたら知らせる" "termux-toast 振ったら止める見張りを
 FAKE_RUNNING=furu run bin/mihari furu
 check_not "動いていれば 2 つ目は始めない" "setsid"
 check "もう動いていると知らせる" "もう動いています"
-FAKE_RUNNING= run bin/mihari denchi
-check "denchi を bash 名指しで裏で始める" "setsid nohup $b $root/bin/denchi"
+old_home=$HOME; export HOME="$fake/home"; mkdir -p "$HOME"; jobf="$HOME/.termux-asobi/denchi-job"
+FAKE_P=80 FAKE_S=DISCHARGING FAKE_RUNNING= run bin/mihari denchi 30
+check "denchi は Android の定期実行に頼む" "job --script $jobf --job-id 20261 --period-ms 900000"
+check "電池が少なくても・ネットが無くても動くようにする" "--battery-not-low false --network none"
+check_not "denchi のためにスリープを止めない" "termux-wake-lock"
+check_not "頼めたら裏では動かさない" "setsid"
+check "始めたら知らせる（denchi）" "termux-toast 電池の見張りを始めました"
+: > "$log"; FAKE_P=25 FAKE_S=DISCHARGING timeout 5 "$jobf" > /dev/null 2>&1
+check "定期実行のファイルをそのまま動かすと、基準 30 で知らせる" "termux-tts-speak 電池が残り25パーセントです"
+FAKE_RUNNING= FAKE_PENDING="Pending Job 20261: $jobf    (periodic: 900000ms)" run bin/mihari denchi
+check "定期実行に入っていれば、もう動いていると知らせる" "もう動いています"
+check_not "二重に頼まない" "job --script"
+out=$(FAKE_RUNNING= FAKE_PENDING="Pending Job 20261: $jobf    (periodic: 900000ms)" bash bin/mihari 2>/dev/null)
+if [[ "$out" == *"電池の見張り: 動いています"* ]]; then pass "定期実行も「動いています」と表示する"; else fail "表示が違う: $out"; fi
+FAKE_RUNNING= run bin/mihari denchi abc
+check_not "数字でない基準では頼まない" "job --script"
+FAKE_JOB=ng FAKE_RUNNING= run bin/mihari denchi
+check "頼めないときは bash 名指しで裏で始める" "setsid nohup $b $root/bin/denchi"
+check_not "そのときもスリープを止めない" "termux-wake-lock"
 run bin/mihari yame
 check "furu をやめる" "pkill -f $root/bin/furu"
 check "denchi をやめる" "pkill -f $root/bin/denchi"
+check "定期実行もやめる" "job --cancel --job-id 20261"
+if [ ! -e "$jobf" ]; then pass "定期実行のファイルを片付ける"; else fail "定期実行のファイルが残っている"; fi
+export HOME="$old_home"
 check "センサーを止める" "sensor-cleanup"
 check "スリープの禁止をとく" "termux-wake-unlock"
 out=$(FAKE_RUNNING=denchi bash bin/mihari 2>/dev/null)

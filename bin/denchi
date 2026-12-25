@@ -4,10 +4,14 @@
 # 使い方:
 #   denchi        残り 20% 以下になったら知らせる
 #   denchi 50     残り 50% 以下になったら知らせる（試すときは 100）
+#   denchi ikkai 20   1 回だけ調べて終わる（mihari denchi が、Android の定期実行から呼ぶ）
 #   Ctrl+C で終わる
 #
 # 5 分ごとに電池を調べ、基準以下で充電中でなければ知らせる。
 # 充電するまで 5 分ごとに知らせ続ける。
+
+ikkai=""
+if [ "${1:-}" = "ikkai" ]; then ikkai=1; shift; fi
 
 genkai=${1:-20}
 kankaku=${DENCHI_KANKAKU:-300}   # 調べる間隔（秒）
@@ -17,14 +21,26 @@ if ! [[ "$genkai" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
-echo "電池を見張っています（${genkai}% 以下で知らせます。終わるときは Ctrl+C）"
-while true; do
+# 電池を 1 回調べて、基準以下で充電中でなければ知らせる
+shiraberu() {
+    local b p s
     b=$(termux-battery-status)
-    p=$(echo "$b" | jq .percentage)
-    s=$(echo "$b" | jq -r .status)
+    p=$(echo "$b" | jq -r '.percentage | floor' 2>/dev/null)
+    s=$(echo "$b" | jq -r .status 2>/dev/null)
+    [[ "$p" =~ ^[0-9]+$ ]] || return 0   # 電池の様子が読めなかったときは、次の回にまかせる
     if [ "$p" -le "$genkai" ] && [ "$s" != "CHARGING" ]; then
         termux-vibrate -f
         termux-tts-speak "電池が残り${p}パーセントです。充電してください"
     fi
+}
+
+if [ -n "$ikkai" ]; then
+    shiraberu
+    exit 0
+fi
+
+echo "電池を見張っています（${genkai}% 以下で知らせます。終わるときは Ctrl+C）"
+while true; do
+    shiraberu
     sleep "$kankaku"
 done
